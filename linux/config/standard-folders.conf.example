@@ -1,0 +1,16 @@
+# Example configuration for linux/bin/standard-folders.
+# Copy to ~/.config/scriptlabs/standard-folders.conf and customize.
+#
+# Format:
+#   XDG:<XDG_KEY>:<HOME_SUBDIR>=<TARGET_DIR>   Updates xdg-user-dirs AND symlinks ~/<HOME_SUBDIR> -> <TARGET_DIR>
+#   LINK:<HOME_SUBDIR>=<TARGET_DIR>            Creates a terminal-friendly symlink ~/<HOME_SUBDIR> -> <TARGET_DIR>
+#
+# Valid XDG_KEY values: PICTURES, VIDEOS, MUSIC, DOCUMENTS, DOWNLOAD, DESKTOP, TEMPLATES, PUBLICSHARE
+
+XDG:PICTURES:Pictures=~/Media/Pictures
+XDG:VIDEOS:Videos=~/Media/Videos
+XDG:MUSIC:Music=~/Media/Music
+
+# Optional short links for organized folders:
+# LINK:work=~/Documents/Work
+# LINK:archive=~/Documents/Archive
