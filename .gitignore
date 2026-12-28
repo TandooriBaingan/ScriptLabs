@@ -1,0 +1,26 @@
+# Local configs (keep only *.example tracked)
+linux/config/*.conf
+linux/config/*.local
+!linux/config/*.example
+
+# Secrets & encrypted containers
+*.kdbx
+*.kdbx.lock
+*.hc
+*.vc
+*.tc
+*.key
+*.pem
+id_*
+.env
+.env.*
+!.env.example
+rclone.conf
+
+# Editor & temp artifacts
+.vscode/
+*.swp
+*.swo
+*.log
+*.tmp
+_scratch/
