@@ -813,6 +813,45 @@ process_folder() {
     fi
 }
 
+# Reads main's local counters (c_new, c_skip, c_err) and err_list.
+report_summary() {
+    # Orphan scan (additive mirror: never deletes mirror or source files)
+    scan_orphans
+
+    if [[ "$SL_DRY_RUN" -eq 1 ]]; then
+        sl_dry "Orphan scan preview: ${#ORPHANS[@]} orphan(s) currently in mirror"
+        sl_dry "Summary: $c_new planned, $c_skip already current, $c_err errors, ${#ORPHANS[@]} orphans"
+        return 0
+    fi
+
+    if (( ${#err_list[@]} > 0 )); then
+        {
+            printf -- '--- Error Log: %s ---\n' "$(date)"
+            printf '%s\n' "${err_list[@]}"
+        } > "$LOG_ERR"
+    fi
+
+    write_orphan_log
+
+    local sum_col="$C_GREEN" err_col="$C_GRAY" orp_col="$C_GRAY"
+    (( c_err > 0 ))          && { sum_col="$C_RED"; err_col="$C_RED"; }
+    (( ${#ORPHANS[@]} > 0 )) && orp_col="$C_YELLOW"
+
+    printf '\n'
+    ui_sep
+    printf '  %sSUMMARY%s\n' "$sum_col" "$C_RESET"
+    printf '    Processed (new/updated)  : %s%d%s\n' "$C_GREEN" "$c_new" "$C_RESET"
+    printf '    Skipped (already synced) : %s%d%s\n' "$C_GRAY" "$c_skip" "$C_RESET"
+    printf '    Errors                   : %s%d%s\n' "$err_col" "$c_err" "$C_RESET"
+    printf '    Orphaned files detected  : %s%d%s\n' "$orp_col" "${#ORPHANS[@]}" "$C_RESET"
+    ui_sep
+
+    (( c_err > 0 ))          && ui_tag ' ✗  ' "Error log  : $LOG_ERR" "$C_RED" "$C_RED"
+    (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
+
+    (( c_err == 0 ))
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 main() {
     local preset_mode=""
@@ -867,41 +906,7 @@ main() {
         process_folder "$src_dir" "$idx" "$total"
     done
 
-    # Orphan scan (additive mirror: never deletes mirror or source files)
-    scan_orphans
-
-    if [[ "$SL_DRY_RUN" -eq 1 ]]; then
-        sl_dry "Orphan scan preview: ${#ORPHANS[@]} orphan(s) currently in mirror"
-        sl_dry "Summary: $c_new planned, $c_skip already current, $c_err errors, ${#ORPHANS[@]} orphans"
-        return 0
-    fi
-
-    if (( ${#err_list[@]} > 0 )); then
-        {
-            printf -- '--- Error Log: %s ---\n' "$(date)"
-            printf '%s\n' "${err_list[@]}"
-        } > "$LOG_ERR"
-    fi
-
-    write_orphan_log
-
-    local sum_col="$C_GREEN" err_col="$C_GRAY" orp_col="$C_GRAY"
-    (( c_err > 0 ))          && { sum_col="$C_RED"; err_col="$C_RED"; }
-    (( ${#ORPHANS[@]} > 0 )) && orp_col="$C_YELLOW"
-
-    printf '\n'
-    ui_sep
-    printf '  %sSUMMARY%s\n' "$sum_col" "$C_RESET"
-    printf '    Processed (new/updated)  : %s%d%s\n' "$C_GREEN" "$c_new" "$C_RESET"
-    printf '    Skipped (already synced) : %s%d%s\n' "$C_GRAY" "$c_skip" "$C_RESET"
-    printf '    Errors                   : %s%d%s\n' "$err_col" "$c_err" "$C_RESET"
-    printf '    Orphaned files detected  : %s%d%s\n' "$orp_col" "${#ORPHANS[@]}" "$C_RESET"
-    ui_sep
-
-    (( c_err > 0 ))          && ui_tag ' ✗  ' "Error log  : $LOG_ERR" "$C_RED" "$C_RED"
-    (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
-
-    (( c_err == 0 ))
+    report_summary
 }
 
 main "$@"
