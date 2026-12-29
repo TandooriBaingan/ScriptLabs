@@ -64,8 +64,11 @@ fi
 
 # ── Colors (disabled when NO_COLOR is set or output is non-TTY) ───────────────
 C_RESET="" C_CYAN="" C_BLUE="" C_GREEN="" C_YELLOW="" C_RED="" C_MAGENTA="" C_GRAY="" C_WHITE=""
+C_PURPLE="" C_PINK="" C_DIM_EXT=""
+P_BLUE="" P_PURPLE="" P_GREEN="" P_CYAN="" P_GRAY="" P_AMBER="" P_RED=""
 GRAD_COLS=("" "" "" "" "" "")
 TUI_INNER=58
+TUI_TRUECOLOR=0
 if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
     C_RESET=$'\033[0m'
     C_CYAN=$'\033[1;36m'
@@ -77,22 +80,43 @@ if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
     C_GRAY=$'\033[0;90m'
     C_WHITE=$'\033[0;37m'
     if [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* ]]; then
+        TUI_TRUECOLOR=1
+        C_PURPLE=$'\033[1;38;2;167;139;250m'
+        C_PINK=$'\033[1;38;2;244;114;182m'
+        C_DIM_EXT=$'\033[38;2;110;118;129m'
+        P_BLUE=$'\033[1;38;2;96;165;250;48;2;23;37;84m'
+        P_PURPLE=$'\033[1;38;2;192;132;252;48;2;46;16;101m'
+        P_GREEN=$'\033[1;38;2;74;222;128;48;2;20;83;45m'
+        P_CYAN=$'\033[1;38;2;34;211;238;48;2;22;78;99m'
+        P_GRAY=$'\033[1;38;2;156;163;175;48;2;33;38;45m'
+        P_AMBER=$'\033[1;38;2;251;191;36;48;2;69;26;3m'
+        P_RED=$'\033[1;38;2;248;113;113;48;2;69;10;10m'
         GRAD_COLS=(
             $'\033[1;38;2;34;211;238m'
-            $'\033[1;38;2;38;198;244m'
             $'\033[1;38;2;56;189;248m'
-            $'\033[1;38;2;75;175;249m'
             $'\033[1;38;2;96;165;250m'
-            $'\033[1;38;2;59;130;246m'
+            $'\033[1;38;2;129;140;248m'
+            $'\033[1;38;2;167;139;250m'
+            $'\033[1;38;2;192;132;252m'
         )
     else
+        C_PURPLE=$'\033[1;38;5;141m'
+        C_PINK=$'\033[1;38;5;212m'
+        C_DIM_EXT="$C_GRAY"
+        P_BLUE="$C_BLUE"
+        P_PURPLE="$C_PURPLE"
+        P_GREEN="$C_GREEN"
+        P_CYAN="$C_CYAN"
+        P_GRAY="$C_GRAY"
+        P_AMBER="$C_YELLOW"
+        P_RED="$C_RED"
         GRAD_COLS=(
             $'\033[1;38;5;51m'
-            $'\033[1;38;5;45m'
             $'\033[1;38;5;39m'
             $'\033[1;38;5;33m'
-            $'\033[1;38;5;27m'
-            $'\033[1;38;5;26m'
+            $'\033[1;38;5;63m'
+            $'\033[1;38;5;99m'
+            $'\033[1;38;5;135m'
         )
     fi
 fi
@@ -160,7 +184,7 @@ ui_banner_line() {
     done
     pad=$((TUI_INNER - 2 - len))
     (( pad > 0 )) && printf '%*s' "$pad" ""
-    printf '%s│%s\n' "${GRAD_COLS[5]:-$C_BLUE}" "$C_RESET"
+    printf '%s│%s\n' "${GRAD_COLS[5]:-$C_PURPLE}" "$C_RESET"
 }
 
 ui_banner() {
@@ -183,9 +207,32 @@ ui_banner() {
     ui_banner_line "▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀ ▀ ▀▀▀     ▀▀▀  ▀  ▀  ▀ ▀▀▀"
     printf '  %s│%s  %s%s%s' "${GRAD_COLS[1]:-$C_CYAN}" "$C_RESET" "$C_GRAY" "$sub" "$C_RESET"
     (( pad > 0 )) && printf '%*s' "$pad" ""
-    printf '%s│%s\n' "${GRAD_COLS[5]:-$C_BLUE}" "$C_RESET"
-    ui_box_rule "╰" "╯" "${GRAD_COLS[4]:-$C_BLUE}"
+    printf '%s│%s\n' "${GRAD_COLS[5]:-$C_PURPLE}" "$C_RESET"
+    ui_box_rule "╰" "╯" "${GRAD_COLS[4]:-$C_PURPLE}"
     printf '\n'
+}
+
+# Render a pill badge (truecolor bg-tint, or plain [LABEL] fallback).
+ui_pill() {
+    local label="$1" style="$2"
+    if (( TUI_TRUECOLOR )); then
+        printf '%s %s %s' "$style" "$label" "$C_RESET"
+    else
+        printf '%s[%s]%s' "$style" "$label" "$C_RESET"
+    fi
+}
+
+# Render basename with bright stem and dimmed .ext (handles dotfiles).
+ui_filename() {
+    local base="${1##*/}"
+    local trimmed="${base#.}"
+    if [[ "$trimmed" == ?*.?* ]]; then
+        local ext="${trimmed##*.}"
+        local stem="${base%."$ext"}"
+        printf '%s%s%s.%s%s' "$C_WHITE" "$stem" "$C_DIM_EXT" "$ext" "$C_RESET"
+    else
+        printf '%s%s%s' "$C_WHITE" "$base" "$C_RESET"
+    fi
 }
 
 ui_tag() {
@@ -499,54 +546,82 @@ read_choice() {
     fi
 }
 
+ui_card_row() {
+    local plain="$1" rendered="$2" bcol="${3:-$C_GRAY}"
+    local pad=$((TUI_INNER - 2 - ${#plain}))
+    (( pad < 0 )) && pad=0
+    printf '  %s│%s  %s%*s%s│%s\n' "$bcol" "$C_RESET" "$rendered" "$pad" "" "$bcol" "$C_RESET"
+}
+
 prompt_folder_mode() {
     local label="$1"
     local idx="$2"
     local total="$3"
     local pdf_count="$4"
     local copy_count="$5"
-    shift 5
+    local skip_count="$6"
+    shift 6
     local -a zfiles=("$@")
     local zip_count=${#zfiles[@]}
 
-    {
-        printf '\n  %s┌─── Folder %d / %d %s───────────────────────────────────────%s\n' \
-            "$C_CYAN" "$idx" "$total" "$C_GRAY" "$C_RESET"
-        printf '  %s│%s  %s%s%s\n' "$C_CYAN" "$C_RESET" "$C_WHITE" "$label" "$C_RESET"
-        printf '  %s│%s\n' "$C_CYAN" "$C_RESET"
+    local header_txt="─── Folder ${idx} / ${total} "
+    local fill_len=$((TUI_INNER - ${#header_txt}))
+    local fill="" i
+    for (( i = 0; i < fill_len; i++ )); do fill+="─"; done
 
+    local disp_label="$label"
+    (( ${#disp_label} > TUI_INNER - 4 )) && disp_label="…${disp_label: -(TUI_INNER - 5)}"
+
+    {
+        printf '\n  %s╭%s%s%s%s╮%s\n' \
+            "${GRAD_COLS[0]:-$C_CYAN}" "$header_txt" "$C_GRAY" "$fill" "${GRAD_COLS[5]:-$C_BLUE}" "$C_RESET"
+        ui_card_row "$disp_label" "${C_WHITE}${disp_label}${C_RESET}" "${GRAD_COLS[1]:-$C_CYAN}"
+        ui_card_row "" "" "${GRAD_COLS[1]:-$C_CYAN}"
+
+        local dot_plain="" dot_rend=""
         if (( pdf_count > 0 )); then
-            printf '  %s│%s  %sPDF        : %d file(s) -> always QPDF%s\n' \
-                "$C_CYAN" "$C_RESET" "$C_GRAY" "$pdf_count" "$C_RESET"
+            dot_plain+="● PDF: ${pdf_count}   "
+            dot_rend+="${C_BLUE}●${C_RESET} ${C_WHITE}PDF: ${pdf_count}${C_RESET}   "
         fi
         if (( copy_count > 0 )); then
-            printf '  %s│%s  %sCopy-as-is : %d file(s)%s\n' \
-                "$C_CYAN" "$C_RESET" "$C_GRAY" "$copy_count" "$C_RESET"
+            dot_plain+="● Copy: ${copy_count}   "
+            dot_rend+="${C_PURPLE}●${C_RESET} ${C_WHITE}Copy: ${copy_count}${C_RESET}   "
         fi
         if (( zip_count > 0 )); then
-            printf '  %s│%s  %sEncryptable: %d file(s)%s\n' \
-                "$C_CYAN" "$C_RESET" "$C_WHITE" "$zip_count" "$C_RESET"
-            local shown=0 zf
+            dot_plain+="● Encrypt: ${zip_count}   "
+            dot_rend+="${C_GREEN}●${C_RESET} ${C_WHITE}Encrypt: ${zip_count}${C_RESET}   "
+        fi
+        if (( skip_count > 0 )); then
+            dot_plain+="● Scripts: ${skip_count}   "
+            dot_rend+="${C_YELLOW}●${C_RESET} ${C_GRAY}Scripts: ${skip_count}${C_RESET}   "
+        fi
+        dot_plain="${dot_plain%   }"
+        dot_rend="${dot_rend%   }"
+        [[ -n "$dot_plain" ]] && ui_card_row "$dot_plain" "$dot_rend" "${GRAD_COLS[2]:-$C_CYAN}"
+
+        if (( zip_count > 0 )); then
+            ui_card_row "" "" "${GRAD_COLS[2]:-$C_CYAN}"
+            local shown=0 zf name max_name=$((TUI_INNER - 6))
             for zf in "${zfiles[@]}"; do
                 if (( shown >= MENU_FILE_PREVIEW_LIMIT )); then
-                    printf '  %s│%s      %s· ... and %d more%s\n' \
-                        "$C_CYAN" "$C_RESET" "$C_GRAY" "$((zip_count - shown))" "$C_RESET"
+                    local more_txt="  … and $((zip_count - shown)) more"
+                    ui_card_row "$more_txt" "${C_GRAY}${more_txt}${C_RESET}" "${GRAD_COLS[3]:-$C_BLUE}"
                     break
                 fi
-                printf '  %s│%s      %s· %s%s\n' \
-                    "$C_CYAN" "$C_RESET" "$C_GRAY" "${zf##*/}" "$C_RESET"
+                name="${zf##*/}"
+                (( ${#name} > max_name )) && name="…${name: -(max_name - 1)}"
+                ui_card_row "▸ ${name}" "${GRAD_COLS[2]:-$C_CYAN}▸${C_RESET} $(ui_filename "$name")" "${GRAD_COLS[3]:-$C_BLUE}"
                 shown=$((shown + 1))
             done
         fi
 
-        printf '  %s└%s──────────────────────────────────────────────────────%s\n\n' \
-            "$C_CYAN" "$C_GRAY" "$C_RESET"
-        printf '    %sNon-PDF encryption mode:%s\n' "$C_YELLOW" "$C_RESET"
-        printf '      %s[1]%s  Individual .7z per file\n' "$C_WHITE" "$C_RESET"
-        printf '      %s[2]%s  Single combined .7z for folder\n' "$C_WHITE" "$C_RESET"
-        printf '      %s[3]%s  QPDF only — skip non-PDF encryptable files\n' "$C_WHITE" "$C_RESET"
-        printf '      %s[4]  Skip entire folder%s\n' "$C_GRAY" "$C_RESET"
-        printf '      %s[A]  Apply a choice to ALL remaining folders%s\n\n' "$C_MAGENTA" "$C_RESET"
+        ui_box_rule "╰" "╯" "${GRAD_COLS[4]:-$C_BLUE}"
+        printf '\n'
+        printf '    %s[1]%s Individual .7z        %s[2]%s Combined .7z\n' \
+            "$C_GREEN" "$C_RESET" "$C_CYAN" "$C_RESET"
+        printf '    %s[3]%s QPDF only             %s[4]%s Skip folder\n' \
+            "$C_BLUE" "$C_RESET" "$C_GRAY" "$C_RESET"
+        printf '    %s[A]%s Apply to ALL remaining\n\n' "$C_PINK" "$C_RESET"
     } >&2
 
     read_choice "  Choice [1/2/3/4/A]: " "1|2|3|4|A"
@@ -711,20 +786,23 @@ prompt_passwords() {
     printf '\n'
 
     sl_prompt_secret USER_PASS "  Open password       (blank = restrictions-only): "
+    local badges=""
     if [[ -z "$USER_PASS" ]]; then
         sl_prompt_secret OWNER_PASS "  Restriction password (required)               : "
         if [[ -z "$OWNER_PASS" ]]; then
             sl_error "Restriction password cannot be empty."
             exit 1
         fi
-        printf '  %sMode    :%s %sRestrictions-Only (no open password)%s\n' \
-            "$C_GRAY" "$C_RESET" "$C_GREEN" "$C_RESET"
+        badges="$(ui_pill "RESTRICTIONS" "$P_GREEN")"
     else
         sl_prompt_secret OWNER_PASS "  Owner password       (blank = same as open)   : "
         [[ -z "$OWNER_PASS" ]] && OWNER_PASS="$USER_PASS"
-        printf '  %sMode    :%s %sFull Encryption%s\n' \
-            "$C_GRAY" "$C_RESET" "$C_GREEN" "$C_RESET"
+        badges="$(ui_pill "FULL ENC" "$P_GREEN")"
     fi
+    if [[ "$SL_DRY_RUN" -eq 1 ]]; then
+        badges+="  $(ui_pill "DRY-RUN" "$P_AMBER")"
+    fi
+    printf '  %sMode    :%s %s\n' "$C_GRAY" "$C_RESET" "$badges"
 
     if (( QPDF_NAMED_ENC == 0 )) && [[ "$USER_PASS" == -* || "$OWNER_PASS" == -* ]]; then
         sl_warn "Your qpdf version uses positional --encrypt syntax; passwords starting with '-' may fail."
@@ -769,7 +847,7 @@ prepare_mirror_tree() {
 
 # Updates main's local counters (c_new, c_skip, c_err), err_list, and caller's f_done/f_total.
 run_item() {
-    local kind="$1" tag="$2" tag_col="$3" fail_msg="$4" err_prefix="$5" fn="$6" src="$7" dst="$8"
+    local kind="$1" tag="$2" tag_col="$3" err_prefix="$4" fn="$5" src="$6" dst="$7"
     local base="${src##*/}"
     if is_output_current "$src" "$dst"; then
         c_skip=$((c_skip + 1))
@@ -786,10 +864,10 @@ run_item() {
     fi
     ui_progress "$f_done" "$f_total" "$base"
     if "$fn" "$src" "$dst"; then
-        ui_tag "✓" "$(printf '%s%-4s%s %s' "$tag_col" "$tag" "$C_RESET" "$base")" "$C_GREEN" "$C_WHITE"
+        ui_tag '✓' "$(ui_pill "$tag" "$tag_col") $(ui_filename "$base")" "$C_GREEN" "$C_WHITE"
         c_new=$((c_new + 1))
     else
-        ui_tag '✗' "$fail_msg" "$C_RED" "$C_RED"
+        ui_tag '✗' "$(ui_pill "FAIL" "$P_RED") $(ui_filename "$base") ${C_RED}(${kind} failed)${C_RESET}" "$C_RED" "$C_RED"
         err_list+=("$err_prefix: $src")
         c_err=$((c_err + 1))
     fi
@@ -810,11 +888,11 @@ process_folder() {
         tgt_dir="$MIRROR_DIR/$rel_dir"
     fi
 
-    local -a pdf_files=() copy_files=() zip_files=()
+    local -a pdf_files=() copy_files=() zip_files=() skip_files=()
     while IFS= read -r -d '' f; do
         get_ext_lower "$f"
         if in_list "$EXT_LOWER" "${SKIP_EXTS[@]}"; then
-            continue
+            skip_files+=("$f")
         elif [[ "$EXT_LOWER" == "pdf" ]]; then
             pdf_files+=("$f")
         elif in_list "$EXT_LOWER" "${COPY_EXTS[@]}"; then
@@ -830,10 +908,10 @@ process_folder() {
             "$C_GRAY" "$idx" "$total" "$label" "$(mode_label "$global_mode")" "$C_RESET"
     else
         if (( ${#zip_files[@]} > 0 )); then
-            choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}" "${zip_files[@]}")" \
+            choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}" "${#skip_files[@]}" "${zip_files[@]}")" \
                 || { sl_warn "Aborted by user (EOF)."; exit 130; }
         else
-            choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}")" \
+            choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}" "${#skip_files[@]}")" \
                 || { sl_warn "Aborted by user (EOF)."; exit 130; }
         fi
 
@@ -852,7 +930,7 @@ process_folder() {
         if [[ "$SL_DRY_RUN" -eq 1 ]]; then
             sl_dry "SKIP folder: $label"
         else
-            ui_tag '↷' "SKIP  $label" "$C_GRAY" "$C_GRAY"
+            ui_tag '↷' "$(ui_pill "SKIP" "$P_GRAY") ${C_GRAY}${label}${C_RESET}" "$C_GRAY" "$C_GRAY"
         fi
         return 0
     fi
@@ -875,7 +953,7 @@ process_folder() {
             else
                 dst="$tgt_dir/${stem}-Encrypted.pdf"
             fi
-            run_item "QPDF" "QPDF" "$C_BLUE" "QPDF failed: $base" "QPDF FAIL" invoke_qpdf "$f" "$dst"
+            run_item "QPDF" "QPDF" "$P_BLUE" "QPDF FAIL" invoke_qpdf "$f" "$dst"
         done
     fi
 
@@ -883,7 +961,7 @@ process_folder() {
     if (( ${#copy_files[@]} > 0 )); then
         for f in "${copy_files[@]}"; do
             base="${f##*/}"
-            run_item "COPY" "COPY" "$C_GRAY" "COPY failed: $base" "COPY FAIL" safe_copy "$f" "$tgt_dir/$base"
+            run_item "COPY" "COPY" "$P_PURPLE" "COPY FAIL" safe_copy "$f" "$tgt_dir/$base"
         done
     fi
 
@@ -904,7 +982,7 @@ process_folder() {
         done
 
         if is_combined_current "$src_dir" "$newest_src" "$dst"; then
-            ui_tag '↷' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
+            ui_tag '↷' "$(ui_pill "SYNC" "$P_GRAY") $(ui_filename "$arch_name") ${C_GRAY}(up to date)${C_RESET}" "$C_GRAY" "$C_GRAY"
             c_skip=$((c_skip + 1))
         elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
             ui_progress_clear
@@ -913,10 +991,10 @@ process_folder() {
         else
             ui_progress "$f_done" "$f_total" "$arch_name"
             if invoke_7z_combined "$dst" "${zip_files[@]}"; then
-                ui_tag '✓' "$(printf '%s%-4s%s %s (%d file(s))' "$C_CYAN" "7Z" "$C_RESET" "$arch_name" "${#zip_files[@]}")" "$C_GREEN" "$C_WHITE"
+                ui_tag '✓' "$(ui_pill "7Z-C" "$P_CYAN") $(ui_filename "$arch_name") ${C_GRAY}(${#zip_files[@]} file(s))${C_RESET}" "$C_GREEN" "$C_WHITE"
                 c_new=$((c_new + 1))
             else
-                ui_tag '✗' "Combined 7z failed: $label" "$C_RED" "$C_RED"
+                ui_tag '✗' "$(ui_pill "FAIL" "$P_RED") ${C_RED}Combined 7z failed: ${label}${C_RESET}" "$C_RED" "$C_RED"
                 err_list+=("7Z COMBINED FAIL: $src_dir")
                 c_err=$((c_err + 1))
             fi
@@ -926,7 +1004,7 @@ process_folder() {
     elif [[ "$mode" == "1" ]]; then
         for f in "${zip_files[@]}"; do
             base="${f##*/}"
-            run_item "7Z" "7Z" "$C_GREEN" "7z failed: $base" "7Z FAIL" invoke_7z_single "$f" "$tgt_dir/${base}.7z"
+            run_item "7Z" " 7Z " "$P_GREEN" "7Z FAIL" invoke_7z_single "$f" "$tgt_dir/${base}.7z"
         done
     fi
     ui_progress_clear
