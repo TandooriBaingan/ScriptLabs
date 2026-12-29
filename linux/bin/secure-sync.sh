@@ -276,6 +276,20 @@ ui_stacked_bar() {
             cells[max_idx]=$((cells[max_idx] - 1))
             sum=$((sum - 1))
         done
+        # Distribute integer-division remainder onto the largest non-zero segment.
+        if (( sum < target )); then
+            max_idx=-1; max_val=0
+            for k in 0 1 2 3; do
+                if (( cells[k] > max_val )); then
+                    max_val=${cells[k]}
+                    max_idx=$k
+                fi
+            done
+            if (( max_idx >= 0 )); then
+                cells[max_idx]=$((cells[max_idx] + target - sum))
+                sum=$target
+            fi
+        fi
     fi
 
     for k in 0 1 2 3; do
