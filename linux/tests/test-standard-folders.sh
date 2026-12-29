@@ -2,37 +2,12 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib.sh
+source "$REPO_ROOT/tests/lib.sh"
 SCRIPT="$REPO_ROOT/bin/standard-folders.sh"
 
 TMP_DIR="$(mktemp -d)"
 trap 'chmod -R u+rwx "$TMP_DIR" 2>/dev/null || true; rm -rf "$TMP_DIR"' EXIT
-
-pass=0
-fail=0
-
-assert_ok() {
-    local label="$1"
-    shift
-    if "$@"; then
-        printf 'PASS: %s\n' "$label"
-        pass=$((pass + 1))
-    else
-        printf 'FAIL: %s\n' "$label" >&2
-        fail=$((fail + 1))
-    fi
-}
-
-assert_fail() {
-    local label="$1"
-    shift
-    if "$@" >/dev/null 2>&1; then
-        printf 'FAIL: %s (expected non-zero exit)\n' "$label" >&2
-        fail=$((fail + 1))
-    else
-        printf 'PASS: %s\n' "$label"
-        pass=$((pass + 1))
-    fi
-}
 
 # 1. Empty/missing target: dry-run makes zero changes, --apply creates links + XDG user-dirs
 H1="$TMP_DIR/home1"
@@ -299,5 +274,4 @@ assert_ok "cp fallback copied new file" test -f "$H12/Media/Pictures/sub/new.txt
 assert_ok "cp fallback copied dotfile" test -f "$H12/Media/Pictures/.dot"
 assert_ok "cp fallback preserved internal relative symlink" test "$(readlink "$H12/Media/Pictures/rel_link")" = "sub/new.txt"
 
-printf '\nResults: %d passed, %d failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ]
+print_results
