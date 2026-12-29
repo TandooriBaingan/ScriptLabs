@@ -1125,35 +1125,70 @@ report_summary() {
     (( c_err > 0 ))          && { sum_col="$C_RED"; err_col="$C_RED"; }
     (( ${#ORPHANS[@]} > 0 )) && orp_col="$C_YELLOW"
 
-    local stats_plain="New ${c_new}   Skipped ${c_skip}   Errors ${c_err}   Orphans ${#ORPHANS[@]}"
-    local title_pad=$((TUI_INNER - 2 - 7))
-    local stats_pad=$((TUI_INNER - 2 - ${#stats_plain}))
-    (( title_pad < 0 )) && title_pad=0
-    (( stats_pad < 0 )) && stats_pad=0
+    local dur=""
+    if [[ -n "$run_start" && -n "${EPOCHREALTIME:-}" ]]; then
+        local s1="${run_start%%.*}" f1="${run_start#*.}"
+        local s2="${EPOCHREALTIME%%.*}" f2="${EPOCHREALTIME#*.}"
+        local d_ms=$(( (s2 - s1) * 1000 + (10#${f2:0:3} - 10#${f1:0:3}) ))
+        (( d_ms < 0 )) && d_ms=0
+        if (( d_ms >= 60000 )); then
+            dur="$((d_ms / 60000))m $(( (d_ms % 60000) / 1000 ))s"
+        else
+            dur="$((d_ms / 1000)).$(( (d_ms % 1000) / 100 ))s"
+        fi
+    fi
+
+    local bar_w=$((TUI_INNER - 4))
+    local bar_total=$((c_new + c_skip + c_err + ${#ORPHANS[@]}))
+    local head_title="SYNC COMPLETE"
+    local head_gap=$((TUI_INNER - 4 - ${#head_title} - ${#dur}))
+    (( head_gap < 1 )) && head_gap=1
+
+    local legend_plain="● New ${c_new}   ● Skipped ${c_skip}   ● Errors ${c_err}   ● Orphans ${#ORPHANS[@]}"
+    local legend_rend="${C_GREEN}●${C_RESET} ${C_WHITE}New ${c_new}${C_RESET}   ${C_GRAY}● Skipped ${c_skip}${C_RESET}   ${err_col}● Errors ${c_err}${C_RESET}   ${orp_col}● Orphans ${#ORPHANS[@]}${C_RESET}"
+    local legend_left=$(( (TUI_INNER - 2 - ${#legend_plain}) / 2 ))
+    (( legend_left < 0 )) && legend_left=0
+    local legend_right=$((TUI_INNER - 2 - ${#legend_plain} - legend_left))
+    (( legend_right < 0 )) && legend_right=0
 
     ui_progress_clear
     printf '\n'
     ui_box_rule "╭" "╮" "$sum_col"
-    printf '  %s│%s  %sSUMMARY%s%*s%s│%s\n' \
-        "$sum_col" "$C_RESET" "$sum_col" "$C_RESET" "$title_pad" "" "$sum_col" "$C_RESET"
-    printf '  %s│%s  %sNew %d%s   %sSkipped %d%s   %sErrors %d%s   %sOrphans %d%s%*s%s│%s\n' \
+    printf '  %s│%s  %s%s%s%*s%s%s%s  %s│%s\n' \
+        "$sum_col" "$C_RESET" "$sum_col" "$head_title" "$C_RESET" \
+        "$head_gap" "" "$C_GRAY" "$dur" "$C_RESET" "$sum_col" "$C_RESET"
+    ui_card_row "" "" "$sum_col"
+    printf '  %s│%s  %s  %s│%s\n' \
         "$sum_col" "$C_RESET" \
-        "$C_WHITE" "$c_new" "$C_RESET" \
-        "$C_GRAY" "$c_skip" "$C_RESET" \
-        "$err_col" "$c_err" "$C_RESET" \
-        "$orp_col" "${#ORPHANS[@]}" "$C_RESET" \
-        "$stats_pad" "" "$sum_col" "$C_RESET"
+        "$(ui_stacked_bar "$bar_w" "$c_new" "$c_skip" "$c_err" "${#ORPHANS[@]}" "$bar_total")" \
+        "$sum_col" "$C_RESET"
+    ui_card_row "" "" "$sum_col"
+    printf '  %s│%s  %*s%s%*s%s│%s\n' \
+        "$sum_col" "$C_RESET" "$legend_left" "" "$legend_rend" "$legend_right" "" "$sum_col" "$C_RESET"
     ui_box_rule "╰" "╯" "$sum_col"
 
-    (( c_err > 0 ))          && ui_tag '✗' "Error log  : $LOG_ERR" "$C_RED" "$C_RED"
-    (( ${#ORPHANS[@]} > 0 )) && ui_tag '!' "Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
+    if (( ${#ORPHANS[@]} > 0 )); then
+        local o_shown=0 o_file o_rel
+        for o_file in "${ORPHANS[@]}"; do
+            if (( o_shown >= 5 )); then
+                printf '    %s… and %d more orphan(s)%s\n' "$C_GRAY" "$(( ${#ORPHANS[@]} - o_shown ))" "$C_RESET"
+                break
+            fi
+            o_rel="${o_file#"$MIRROR_DIR"/}"
+            printf '    %s•%s %s%s%s\n' "$C_YELLOW" "$C_RESET" "$C_YELLOW" "$o_rel" "$C_RESET"
+            o_shown=$((o_shown + 1))
+        done
+    fi
+
+    (( c_err > 0 ))          && ui_tag '✗' "$(ui_pill "FAIL" "$P_RED") Error log  : $LOG_ERR" "$C_RED" "$C_RED"
+    (( ${#ORPHANS[@]} > 0 )) && ui_tag '!' "$(ui_pill "ORPH" "$P_AMBER") Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
 
     (( c_err == 0 ))
 }
 
 # ── Main ──────────────────────────────────────────────────────────────────────
 main() {
-    local preset_mode=""
+    local preset_mode="" run_start="${EPOCHREALTIME:-}"
     parse_args "$@"
 
     ui_banner
