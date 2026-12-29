@@ -89,7 +89,6 @@ LOG_ERR=""
 LOG_ORP=""
 USER_PASS=""
 OWNER_PASS=""
-PRESET_MODE=""
 EXT_LOWER=""
 
 ACTIVE_TMP_DST=""
@@ -542,8 +541,9 @@ write_orphan_log() {
     fi
 }
 
-# ── Main ──────────────────────────────────────────────────────────────────────
-main() {
+# ── Main Phases ───────────────────────────────────────────────────────────────
+# Sets globals SOURCE_DIR, SL_DRY_RUN, and caller's local preset_mode.
+parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -n|--dry-run)
@@ -552,9 +552,9 @@ main() {
                 ;;
             -m|--mode)
                 [[ $# -lt 2 ]] && { sl_error "--mode requires an argument (1-4)"; exit 2; }
-                PRESET_MODE="$2"
-                if [[ ! "$PRESET_MODE" =~ ^[1234]$ ]]; then
-                    sl_error "Invalid mode '$PRESET_MODE' (must be 1, 2, 3, or 4)"
+                preset_mode="$2"
+                if [[ ! "$preset_mode" =~ ^[1234]$ ]]; then
+                    sl_error "Invalid mode '$preset_mode' (must be 1, 2, 3, or 4)"
                     exit 2
                 fi
                 shift 2
@@ -602,20 +602,9 @@ main() {
         sl_error "Refusing to run Secure Sync on '/'"
         exit 1
     fi
+}
 
-    printf '\n  %sSECURE SYNC%s  %s|  Interactive Encrypt-and-Mirror%s\n\n' \
-        "$C_CYAN" "$C_RESET" "$C_GRAY" "$C_RESET"
-
-    check_tools || exit 1
-
-    local parent_dir leaf_name
-    parent_dir="$(dirname -- "$SOURCE_DIR")"
-    parent_dir="${parent_dir%/}"
-    leaf_name="${SOURCE_DIR##*/}"
-    MIRROR_DIR="${parent_dir}/${leaf_name}-Encrypted"
-    LOG_ERR="$MIRROR_DIR/sync_errors.log"
-    LOG_ORP="$MIRROR_DIR/sync_orphans.log"
-
+prompt_passwords() {
     printf '\n'
     ui_sep
     printf '  %sSource  :%s %s\n' "$C_GRAY" "$C_RESET" "$SOURCE_DIR"
@@ -645,6 +634,27 @@ main() {
 
     ui_sep
     printf '\n'
+}
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+main() {
+    local preset_mode=""
+    parse_args "$@"
+
+    printf '\n  %sSECURE SYNC%s  %s|  Interactive Encrypt-and-Mirror%s\n\n' \
+        "$C_CYAN" "$C_RESET" "$C_GRAY" "$C_RESET"
+
+    check_tools || exit 1
+
+    local parent_dir leaf_name
+    parent_dir="$(dirname -- "$SOURCE_DIR")"
+    parent_dir="${parent_dir%/}"
+    leaf_name="${SOURCE_DIR##*/}"
+    MIRROR_DIR="${parent_dir}/${leaf_name}-Encrypted"
+    LOG_ERR="$MIRROR_DIR/sync_errors.log"
+    LOG_ORP="$MIRROR_DIR/sync_orphans.log"
+
+    prompt_passwords
 
     # Single-pass discovery of directories with at least one processable file
     declare -A seen_dirs=()
@@ -694,7 +704,7 @@ main() {
         done < <(find "$SOURCE_DIR" -type d -print0)
     fi
 
-    local global_mode="$PRESET_MODE"
+    local global_mode="$preset_mode"
     local c_new=0 c_skip=0 c_err=0
     local -a err_list=()
     local total=${#active_dirs[@]}
