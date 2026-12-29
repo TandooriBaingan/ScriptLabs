@@ -19,8 +19,6 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 # shellcheck source=../lib/common.sh
 source "$SCRIPT_DIR/../lib/common.sh"
 
-SCRIPTLABS_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
 APPLY=0
 MERGE=0
 CONFIG_FILE=""
@@ -47,15 +45,6 @@ Options:
 EOF
 }
 
-expand_tilde() {
-    local val="$1"
-    case "$val" in
-        "~") printf '%s' "$HOME" ;;
-        [~]/*) printf '%s/%s' "$HOME" "${val#??}" ;;
-        *) printf '%s' "$val" ;;
-    esac
-}
-
 load_config() {
     local cfg="$1"
     if [[ -z "$cfg" ]]; then
@@ -63,8 +52,6 @@ load_config() {
             cfg="$STANDARD_FOLDERS_CONFIG"
         elif [[ -f "$HOME/.config/scriptlabs/standard-folders.conf" ]]; then
             cfg="$HOME/.config/scriptlabs/standard-folders.conf"
-        elif [[ -f "$SCRIPTLABS_ROOT/config/standard-folders.conf" ]]; then
-            cfg="$SCRIPTLABS_ROOT/config/standard-folders.conf"
         else
             sl_error "No standard-folders config found."
             sl_error "Copy linux/config/standard-folders.conf.example to ~/.config/scriptlabs/standard-folders.conf and edit it."
@@ -87,7 +74,7 @@ load_config() {
             exit 1
         fi
         lhs="${line%%=*}"
-        rhs="$(expand_tilde "${line#*=}")"
+        rhs="$(sl_expand_tilde "${line#*=}")"
 
         if [[ "$lhs" == XDG:*:* ]]; then
             kind="XDG"
@@ -577,75 +564,53 @@ process_entry() {
         want_target="$(realpath -m -- "$target_dir" 2>/dev/null || printf '%s' "$target_dir")"
         if [[ "$cur_target" == "$want_target" ]]; then
             sl_info "Already linked: $local_path -> $target_dir"
-            if [[ "$kind" == "XDG" ]]; then
-                update_xdg_dir "$xdg_key" "$target_dir" || return 1
-            fi
-            return 0
-        fi
-        sl_error "Existing symlink '$local_path' points to '$cur_target', not '$want_target'. Refusing to replace automatically."
-        return 1
-    fi
-
-    assert_disjoint_paths "$local_path" "$target_dir" || return 1
-
-    if [[ -e "$local_path" && ! -d "$local_path" ]]; then
-        sl_error "Existing non-directory file at '$local_path'. Refusing to overwrite."
-        return 1
-    fi
-
-    if [[ -d "$local_path" ]]; then
-        local non_empty
-        if ! non_empty="$(find "$local_path" -mindepth 1 -printf '1' -quit)"; then
-            sl_error "Failed to inspect '$local_path'"
+        else
+            sl_error "Existing symlink '$local_path' points to '$cur_target', not '$want_target'. Refusing to replace automatically."
             return 1
         fi
-        if [[ -n "$non_empty" ]]; then
-            if (( ! MERGE )); then
-                sl_error "Refusing non-empty folder '$local_path' (re-run with --apply --merge to copy, verify checksums, and merge)."
+    else
+        assert_disjoint_paths "$local_path" "$target_dir" || return 1
+
+        if [[ -e "$local_path" && ! -d "$local_path" ]]; then
+            sl_error "Existing non-directory file at '$local_path'. Refusing to overwrite."
+            return 1
+        fi
+
+        if [[ -d "$local_path" ]]; then
+            local non_empty
+            if ! non_empty="$(find "$local_path" -mindepth 1 -printf '1' -quit)"; then
+                sl_error "Failed to inspect '$local_path'"
                 return 1
             fi
-            if (( ! APPLY )); then
-                sl_dry "Would merge '$local_path' into '$target_dir', verify file list + SHA-256 checksums, remove '$local_path', and symlink $local_path -> $target_dir"
-                if [[ "$kind" == "XDG" ]]; then
-                    update_xdg_dir "$xdg_key" "$target_dir" || return 1
+            if [[ -n "$non_empty" ]]; then
+                if (( ! MERGE )); then
+                    sl_error "Refusing non-empty folder '$local_path' (re-run with --apply --merge to copy, verify checksums, and merge)."
+                    return 1
                 fi
-                return 0
+                if (( ! APPLY )); then
+                    sl_dry "Would merge '$local_path' into '$target_dir', verify file list + SHA-256 checksums, remove '$local_path', and symlink $local_path -> $target_dir"
+                else
+                    merge_nonempty_folder "$local_path" "$target_dir" || return 1
+                fi
+            else
+                if (( ! APPLY )); then
+                    sl_dry "Would replace empty dir '$local_path' with symlink -> '$target_dir'"
+                else
+                    mkdir -p -- "$target_dir" || { sl_error "Failed to create '$target_dir'"; return 1; }
+                    rmdir -- "$local_path" || { sl_error "Failed to remove empty dir '$local_path' (may no longer be empty)"; return 1; }
+                    ln -sT -- "$target_dir" "$local_path" || { sl_error "Failed to create symlink '$local_path' -> '$target_dir'"; return 1; }
+                    sl_info "Symlinked: $local_path -> $target_dir"
+                fi
             fi
-            merge_nonempty_folder "$local_path" "$target_dir" || return 1
-            if [[ "$kind" == "XDG" ]]; then
-                update_xdg_dir "$xdg_key" "$target_dir" || return 1
-            fi
-            return 0
+        elif (( ! APPLY )); then
+            sl_dry "Would ensure target '$target_dir' and symlink $local_path -> $target_dir"
         else
-            if (( ! APPLY )); then
-                sl_dry "Would replace empty dir '$local_path' with symlink -> '$target_dir'"
-                if [[ "$kind" == "XDG" ]]; then
-                    update_xdg_dir "$xdg_key" "$target_dir" || return 1
-                fi
-                return 0
-            fi
-            mkdir -p -- "$target_dir" || { sl_error "Failed to create '$target_dir'"; return 1; }
-            rmdir -- "$local_path" || { sl_error "Failed to remove empty dir '$local_path' (may no longer be empty)"; return 1; }
+            mkdir -p -- "$(dirname -- "$local_path")" "$target_dir" || { sl_error "Failed to create directories for '$local_path' -> '$target_dir'"; return 1; }
             ln -sT -- "$target_dir" "$local_path" || { sl_error "Failed to create symlink '$local_path' -> '$target_dir'"; return 1; }
             sl_info "Symlinked: $local_path -> $target_dir"
-            if [[ "$kind" == "XDG" ]]; then
-                update_xdg_dir "$xdg_key" "$target_dir" || return 1
-            fi
-            return 0
         fi
     fi
 
-    if (( ! APPLY )); then
-        sl_dry "Would ensure target '$target_dir' and symlink $local_path -> $target_dir"
-        if [[ "$kind" == "XDG" ]]; then
-            update_xdg_dir "$xdg_key" "$target_dir" || return 1
-        fi
-        return 0
-    fi
-
-    mkdir -p -- "$(dirname -- "$local_path")" "$target_dir" || { sl_error "Failed to create directories for '$local_path' -> '$target_dir'"; return 1; }
-    ln -sT -- "$target_dir" "$local_path" || { sl_error "Failed to create symlink '$local_path' -> '$target_dir'"; return 1; }
-    sl_info "Symlinked: $local_path -> $target_dir"
     if [[ "$kind" == "XDG" ]]; then
         update_xdg_dir "$xdg_key" "$target_dir" || return 1
     fi
@@ -690,8 +655,8 @@ main() {
     done
 
     sl_refuse_root
-    sl_require_cmd xdg-user-dirs-update "sudo apt install xdg-user-dirs"
-    sl_require_cmd xdg-user-dir "sudo apt install xdg-user-dirs"
+    sl_require_cmd xdg-user-dirs-update "install 'xdg-user-dirs' via your package manager (apt/pacman)"
+    sl_require_cmd xdg-user-dir "install 'xdg-user-dirs' via your package manager (apt/pacman)"
     sl_require_cmd sha256sum "coreutils"
     sl_require_cmd realpath "coreutils"
 
