@@ -852,7 +852,7 @@ process_folder() {
         if [[ "$SL_DRY_RUN" -eq 1 ]]; then
             sl_dry "SKIP folder: $label"
         else
-            ui_tag '~' "SKIP  $label" "$C_GRAY" "$C_GRAY"
+            ui_tag '↷' "SKIP  $label" "$C_GRAY" "$C_GRAY"
         fi
         return 0
     fi
@@ -904,7 +904,7 @@ process_folder() {
         done
 
         if is_combined_current "$src_dir" "$newest_src" "$dst"; then
-            ui_tag '~' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
+            ui_tag '↷' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
             c_skip=$((c_skip + 1))
         elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
             ui_progress_clear
