@@ -171,7 +171,7 @@ in_list() {
 check_tools() {
     local missing=0 qpdf_path qpdf_ver sz_path sz_banner sz_ver
 
-    if sl_require_cmd qpdf "sudo apt install qpdf"; then
+    if sl_require_cmd qpdf "install 'qpdf' via your package manager (apt/pacman)"; then
         qpdf_path="$(command -v qpdf)"
         qpdf_ver="$(qpdf --version 2>/dev/null | head -n 1 || true)"
         local qpdf_enc_help
@@ -191,7 +191,7 @@ check_tools() {
     elif command -v 7z >/dev/null 2>&1; then
         SEVENZ_BIN="7z"
     else
-        sl_error "Missing required tool '7zz' or '7z'. Install upstream 7-Zip with: sudo apt install 7zip"
+        sl_error "Missing required tool '7zz' or '7z'. Install upstream 7-Zip via your package manager (apt: 7zip, pacman: 7zip)."
         missing=1
     fi
 
@@ -200,7 +200,7 @@ check_tools() {
         sz_banner="$("$SEVENZ_BIN" i 2>&1 | head -n 5 || true)"
         if grep -qi 'p7zip' <<<"$sz_banner"; then
             sl_error "Legacy 'p7zip' detected at $sz_path (incompatible with piped '-p' passwords)."
-            sl_error "Install upstream 7-Zip instead: sudo apt install 7zip"
+            sl_error "Install upstream 7-Zip instead via your package manager (apt: 7zip, pacman: 7zip)."
             missing=1
         else
             sz_ver="$(grep -m1 -E '7-Zip' <<<"$sz_banner" || true)"
@@ -255,6 +255,18 @@ run_qpdf_encrypt() {
     [[ "$rc" -eq 0 || "$rc" -eq 3 ]]
 }
 
+commit_tmp() {
+    local tmp_dst="$1"
+    local dst="$2"
+    if [[ -f "$tmp_dst" ]] && mv -f -- "$tmp_dst" "$dst"; then
+        ACTIVE_TMP_DST=""
+        return 0
+    fi
+    rm -f -- "$tmp_dst"
+    ACTIVE_TMP_DST=""
+    return 1
+}
+
 invoke_qpdf() {
     local src="$1"
     local dst="$2"
@@ -279,11 +291,9 @@ invoke_qpdf() {
         fi
     fi
 
-    if (( ok == 0 )) && [[ -f "$tmp_dst" ]]; then
-        if mv -f -- "$tmp_dst" "$dst"; then
-            ACTIVE_TMP_DST=""
-            return 0
-        fi
+    if (( ok == 0 )); then
+        commit_tmp "$tmp_dst" "$dst"
+        return $?
     fi
     rm -f -- "$tmp_dst"
     ACTIVE_TMP_DST=""
@@ -298,10 +308,8 @@ invoke_7z_single() {
     rm -f -- "$tmp_dst"
 
     if printf '%s\n' "$OWNER_PASS" | "$SEVENZ_BIN" a -t7z -mx0 -mhe=on -spd -p "$tmp_dst" "$src" >/dev/null 2>&1; then
-        if mv -f -- "$tmp_dst" "$dst"; then
-            ACTIVE_TMP_DST=""
-            return 0
-        fi
+        commit_tmp "$tmp_dst" "$dst"
+        return $?
     fi
     rm -f -- "$tmp_dst"
     ACTIVE_TMP_DST=""
@@ -323,10 +331,8 @@ invoke_7z_combined() {
     if printf '%s\n' "$OWNER_PASS" | "$SEVENZ_BIN" a -t7z -mx0 -mhe=on -spd -scsUTF-8 -p "$tmp_dst" "@$list_file" >/dev/null 2>&1; then
         rm -f -- "$list_file"
         ACTIVE_TMP_LIST=""
-        if mv -f -- "$tmp_dst" "$dst"; then
-            ACTIVE_TMP_DST=""
-            return 0
-        fi
+        commit_tmp "$tmp_dst" "$dst"
+        return $?
     fi
     rm -f -- "$list_file" "$tmp_dst"
     ACTIVE_TMP_LIST=""
@@ -342,10 +348,8 @@ safe_copy() {
     rm -f -- "$tmp_dst"
 
     if cp --preserve=timestamps -- "$src" "$tmp_dst" 2>/dev/null || cp -- "$src" "$tmp_dst" 2>/dev/null; then
-        if mv -f -- "$tmp_dst" "$dst"; then
-            ACTIVE_TMP_DST=""
-            return 0
-        fi
+        commit_tmp "$tmp_dst" "$dst"
+        return $?
     fi
     rm -f -- "$tmp_dst"
     ACTIVE_TMP_DST=""
