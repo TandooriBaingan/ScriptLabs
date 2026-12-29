@@ -2,62 +2,21 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=lib.sh
+source "$REPO_ROOT/tests/lib.sh"
 SCRIPT="$REPO_ROOT/bin/nightly-backup.sh"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-pass=0
-fail=0
-
-assert_ok() {
-    local label="$1"
-    shift
-    if "$@"; then
-        printf 'PASS: %s\n' "$label"
-        pass=$((pass + 1))
-    else
-        printf 'FAIL: %s\n' "$label" >&2
-        fail=$((fail + 1))
-    fi
-}
-
-assert_fail() {
-    local label="$1"
-    shift
-    if "$@" >/dev/null 2>&1; then
-        printf 'FAIL: %s (expected non-zero exit)\n' "$label" >&2
-        fail=$((fail + 1))
-    else
-        printf 'PASS: %s\n' "$label"
-        pass=$((pass + 1))
-    fi
-}
-
 assert_not_grep_str() {
-    local label="$1"
-    local pattern="$2"
-    local text="$3"
-    if grep -q "$pattern" <<<"$text"; then
-        printf 'FAIL: %s (unexpected match for %s)\n' "$label" "$pattern" >&2
-        fail=$((fail + 1))
-    else
-        printf 'PASS: %s\n' "$label"
-        pass=$((pass + 1))
-    fi
+    local label="$1" pattern="$2" text="$3"
+    assert_fail "$label" grep -q "$pattern" <<<"$text"
 }
 
 assert_not_grep_file() {
-    local label="$1"
-    local pattern="$2"
-    local file="$3"
-    if grep -q "$pattern" "$file"; then
-        printf 'FAIL: %s (unexpected match for %s)\n' "$label" "$pattern" >&2
-        fail=$((fail + 1))
-    else
-        printf 'PASS: %s\n' "$label"
-        pass=$((pass + 1))
-    fi
+    local label="$1" pattern="$2" file="$3"
+    assert_fail "$label" grep -q "$pattern" "$file"
 }
 
 FAKE_HOME="$TMP_DIR/home"
@@ -236,5 +195,4 @@ assert_ok "network timeout recorded in log" grep -q 'ERROR: Failed during: waiti
 fail_status="$(HOME="$FAKE_HOME" XDG_RUNTIME_DIR="$TMP_DIR/rt" PATH="$STUB_BIN" "$SCRIPT" status 2>&1)"
 assert_ok "status command shows FAILED after error" grep -q 'STATUS=FAILED' <<<"$fail_status"
 
-printf '\nResults: %d passed, %d failed\n' "$pass" "$fail"
-[ "$fail" -eq 0 ]
+print_results
