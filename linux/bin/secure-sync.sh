@@ -114,9 +114,18 @@ EXT_LOWER=""
 
 ACTIVE_TMP_DST=""
 ACTIVE_TMP_LIST=""
+PROGRESS_ACTIVE=0
 declare -a ORPHANS=()
 
+ui_progress_clear() {
+    if (( PROGRESS_ACTIVE )); then
+        printf '\r\033[K'
+        PROGRESS_ACTIVE=0
+    fi
+}
+
 cleanup_tmps() {
+    ui_progress_clear
     [[ -n "$ACTIVE_TMP_DST" ]]  && rm -f -- "$ACTIVE_TMP_DST"
     [[ -n "$ACTIVE_TMP_LIST" ]] && rm -f -- "$ACTIVE_TMP_LIST"
     ACTIVE_TMP_DST=""
@@ -181,7 +190,28 @@ ui_banner() {
 
 ui_tag() {
     local tag="$1" msg="$2" tag_col="${3:-$C_GRAY}" msg_col="${4:-$C_WHITE}"
+    ui_progress_clear
     printf '    %s%s%s %s%s%s\n' "$tag_col" "$tag" "$C_RESET" "$msg_col" "$msg" "$C_RESET"
+}
+
+ui_progress() {
+    local done="$1" total="$2" name="${3:-}"
+    [[ -t 1 && -z "${NO_COLOR:-}" && "$SL_DRY_RUN" -eq 0 ]] || return 0
+    (( total > 0 )) || return 0
+    local width=20 pct=$((done * 100 / total)) filled=$((done * 20 / total))
+    local i bar="" seg
+    for (( i = 0; i < filled; i++ )); do
+        seg=$((i * 6 / width))
+        bar+="${GRAD_COLS[seg]}█"
+    done
+    bar+="${C_GRAY}"
+    for (( i = filled; i < width; i++ )); do
+        bar+="░"
+    done
+    (( ${#name} > 24 )) && name="…${name: -23}"
+    printf '\r\033[K    %s[%s%s]%s %3d%% %s(%d/%d)%s %s%s%s' \
+        "$C_GRAY" "$bar" "$C_GRAY" "$C_RESET" "$pct" "$C_GRAY" "$done" "$total" "$C_RESET" "$C_GRAY" "$name" "$C_RESET"
+    PROGRESS_ACTIVE=1
 }
 
 mode_label() {
@@ -737,26 +767,34 @@ prepare_mirror_tree() {
     done < <(find "$SOURCE_DIR" -type d -print0)
 }
 
-# Updates main's local counters (c_new, c_skip, c_err) and err_list.
+# Updates main's local counters (c_new, c_skip, c_err), err_list, and caller's f_done/f_total.
 run_item() {
     local kind="$1" tag="$2" tag_col="$3" fail_msg="$4" err_prefix="$5" fn="$6" src="$7" dst="$8"
+    local base="${src##*/}"
     if is_output_current "$src" "$dst"; then
         c_skip=$((c_skip + 1))
+        f_done=$((f_done + 1))
+        ui_progress "$f_done" "$f_total" "$base"
         return 0
     fi
     if [[ "$SL_DRY_RUN" -eq 1 ]]; then
+        ui_progress_clear
         sl_dry "$kind $src -> $dst"
         c_new=$((c_new + 1))
+        f_done=$((f_done + 1))
         return 0
     fi
-    ui_tag "$tag" "${src##*/}" "$tag_col" "$C_WHITE"
+    ui_progress "$f_done" "$f_total" "$base"
     if "$fn" "$src" "$dst"; then
+        ui_tag "✓" "$(printf '%s%-4s%s %s' "$tag_col" "$tag" "$C_RESET" "$base")" "$C_GREEN" "$C_WHITE"
         c_new=$((c_new + 1))
     else
-        ui_tag ' ✗  ' "$fail_msg" "$C_RED" "$C_RED"
+        ui_tag '✗' "$fail_msg" "$C_RED" "$C_RED"
         err_list+=("$err_prefix: $src")
         c_err=$((c_err + 1))
     fi
+    f_done=$((f_done + 1))
+    ui_progress "$f_done" "$f_total" "$base"
 }
 
 # Updates main's local global_mode, counters (c_new, c_skip, c_err), and err_list.
@@ -814,9 +852,16 @@ process_folder() {
         if [[ "$SL_DRY_RUN" -eq 1 ]]; then
             sl_dry "SKIP folder: $label"
         else
-            ui_tag 'SKIP' "$label" "$C_GRAY" "$C_GRAY"
+            ui_tag '~' "SKIP  $label" "$C_GRAY" "$C_GRAY"
         fi
         return 0
+    fi
+
+    local f_done=0 f_total=$(( ${#pdf_files[@]} + ${#copy_files[@]} ))
+    if [[ "$mode" == "1" ]]; then
+        f_total=$((f_total + ${#zip_files[@]}))
+    elif [[ "$mode" == "2" ]] && (( ${#zip_files[@]} > 0 )); then
+        f_total=$((f_total + 1))
     fi
 
     local dst base stem
@@ -844,6 +889,7 @@ process_folder() {
 
     # 3. Non-PDF encryption
     if [[ "$mode" == "3" ]] || (( ${#zip_files[@]} == 0 )); then
+        ui_progress_clear
         return 0
     elif [[ "$mode" == "2" ]]; then
         local folder_leaf arch_name newest_src
@@ -858,27 +904,32 @@ process_folder() {
         done
 
         if is_combined_current "$src_dir" "$newest_src" "$dst"; then
-            ui_tag 'SKIP' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
+            ui_tag '~' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
             c_skip=$((c_skip + 1))
         elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
+            ui_progress_clear
             sl_dry "7Z COMBINED (${#zip_files[@]} file(s)) -> $dst"
             c_new=$((c_new + 1))
         else
-            ui_tag ' 7Z ' "$arch_name <- ${#zip_files[@]} file(s)" "$C_CYAN" "$C_WHITE"
+            ui_progress "$f_done" "$f_total" "$arch_name"
             if invoke_7z_combined "$dst" "${zip_files[@]}"; then
+                ui_tag '✓' "$(printf '%s%-4s%s %s (%d file(s))' "$C_CYAN" "7Z" "$C_RESET" "$arch_name" "${#zip_files[@]}")" "$C_GREEN" "$C_WHITE"
                 c_new=$((c_new + 1))
             else
-                ui_tag ' ✗  ' "Combined 7z failed: $label" "$C_RED" "$C_RED"
+                ui_tag '✗' "Combined 7z failed: $label" "$C_RED" "$C_RED"
                 err_list+=("7Z COMBINED FAIL: $src_dir")
                 c_err=$((c_err + 1))
             fi
         fi
+        f_done=$((f_done + 1))
+        ui_progress "$f_done" "$f_total" "$arch_name"
     elif [[ "$mode" == "1" ]]; then
         for f in "${zip_files[@]}"; do
             base="${f##*/}"
-            run_item "7Z" " 7Z " "$C_GREEN" "7z failed: $base" "7Z FAIL" invoke_7z_single "$f" "$tgt_dir/${base}.7z"
+            run_item "7Z" "7Z" "$C_GREEN" "7z failed: $base" "7Z FAIL" invoke_7z_single "$f" "$tgt_dir/${base}.7z"
         done
     fi
+    ui_progress_clear
 }
 
 # Reads main's local counters (c_new, c_skip, c_err) and err_list.
