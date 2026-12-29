@@ -242,20 +242,64 @@ ui_tag() {
     printf '    %s%s%s %s%s%s\n' "$tag_col" "$tag" "$C_RESET" "$msg_col" "$msg" "$C_RESET"
 }
 
+# Render a proportional stacked bar with min 1 cell per non-zero outcome.
+ui_stacked_bar() {
+    local width="$1" n_new="$2" n_skip="$3" n_err="$4" n_orp="$5" denom="$6"
+    local -a counts=("$n_new" "$n_skip" "$n_err" "$n_orp")
+    local -a cols=("$C_GREEN" "$C_GRAY" "$C_RED" "$C_YELLOW")
+    local -a cells=(0 0 0 0)
+    local sum=0 k i max_idx max_val rem
+
+    if (( denom > 0 )); then
+        local done=$((n_new + n_skip + n_err + n_orp))
+        local target=$((done * width / denom))
+        (( target > width )) && target=$width
+        for k in 0 1 2 3; do
+            if (( counts[k] > 0 )); then
+                cells[k]=$((counts[k] * width / denom))
+                (( cells[k] < 1 )) && cells[k]=1
+                sum=$((sum + cells[k]))
+            fi
+        done
+        # If rounding/min-1 pushed sum over target (or width), trim from largest > 1.
+        local limit=$width
+        (( target > 0 && target < limit )) && limit=$target
+        while (( sum > limit )); do
+            max_idx=-1; max_val=1
+            for k in 0 1 2 3; do
+                if (( cells[k] > max_val )); then
+                    max_val=${cells[k]}
+                    max_idx=$k
+                fi
+            done
+            (( max_idx < 0 )) && break
+            cells[max_idx]=$((cells[max_idx] - 1))
+            sum=$((sum - 1))
+        done
+    fi
+
+    for k in 0 1 2 3; do
+        if (( cells[k] > 0 )); then
+            printf '%s' "${cols[k]}"
+            for (( i = 0; i < cells[k]; i++ )); do printf '█'; done
+        fi
+    done
+    rem=$((width - sum))
+    if (( rem > 0 )); then
+        printf '%s' "$C_GRAY"
+        for (( i = 0; i < rem; i++ )); do printf '░'; done
+    fi
+    printf '%s' "$C_RESET"
+}
+
 ui_progress() {
-    local done="$1" total="$2" name="${3:-}"
+    local n_new="$1" n_skip="$2" n_err="$3" total="$4" name="${5:-}"
     [[ -t 1 && -z "${NO_COLOR:-}" && "$SL_DRY_RUN" -eq 0 ]] || return 0
     (( total > 0 )) || return 0
-    local width=20 pct=$((done * 100 / total)) filled=$((done * 20 / total))
-    local i bar="" seg
-    for (( i = 0; i < filled; i++ )); do
-        seg=$((i * 6 / width))
-        bar+="${GRAD_COLS[seg]}█"
-    done
-    bar+="${C_GRAY}"
-    for (( i = filled; i < width; i++ )); do
-        bar+="░"
-    done
+    local done=$((n_new + n_skip + n_err))
+    local pct=$((done * 100 / total))
+    local bar
+    bar="$(ui_stacked_bar 20 "$n_new" "$n_skip" "$n_err" 0 "$total")"
     (( ${#name} > 24 )) && name="…${name: -23}"
     printf '\r\033[K    %s[%s%s]%s %3d%% %s(%d/%d)%s %s%s%s' \
         "$C_GRAY" "$bar" "$C_GRAY" "$C_RESET" "$pct" "$C_GRAY" "$done" "$total" "$C_RESET" "$C_GRAY" "$name" "$C_RESET"
@@ -863,40 +907,41 @@ ui_emit_skips() {
     fi
 }
 
-# Updates main's local counters (c_new, c_skip, c_err), err_list, and caller's f_done/f_total/sync_skips.
+# Updates main's local counters (c_new, c_skip, c_err), err_list, and caller's f_new/f_skip/f_err/f_total/sync_skips.
 run_item() {
     local kind="$1" tag="$2" tag_col="$3" err_prefix="$4" fn="$5" src="$6" dst="$7"
     local base="${src##*/}"
     if is_output_current "$src" "$dst"; then
         c_skip=$((c_skip + 1))
-        f_done=$((f_done + 1))
+        f_skip=$((f_skip + 1))
         sync_skips+=("$base")
         case "$kind" in
             QPDF) sync_pdf=$((sync_pdf + 1)) ;;
             COPY) sync_cp=$((sync_cp + 1)) ;;
             7Z)   sync_7z=$((sync_7z + 1)) ;;
         esac
-        ui_progress "$f_done" "$f_total" "$base"
+        ui_progress "$f_new" "$f_skip" "$f_err" "$f_total" "$base"
         return 0
     fi
     if [[ "$SL_DRY_RUN" -eq 1 ]]; then
         ui_progress_clear
         sl_dry "$kind $src -> $dst"
         c_new=$((c_new + 1))
-        f_done=$((f_done + 1))
+        f_new=$((f_new + 1))
         return 0
     fi
-    ui_progress "$f_done" "$f_total" "$base"
+    ui_progress "$f_new" "$f_skip" "$f_err" "$f_total" "$base"
     if "$fn" "$src" "$dst"; then
         ui_tag '✓' "$(ui_pill "$tag" "$tag_col") $(ui_filename "$base")" "$C_GREEN" "$C_WHITE"
         c_new=$((c_new + 1))
+        f_new=$((f_new + 1))
     else
         ui_tag '✗' "$(ui_pill "FAIL" "$P_RED") $(ui_filename "$base") ${C_RED}(${kind} failed)${C_RESET}" "$C_RED" "$C_RED"
         err_list+=("$err_prefix: $src")
         c_err=$((c_err + 1))
+        f_err=$((f_err + 1))
     fi
-    f_done=$((f_done + 1))
-    ui_progress "$f_done" "$f_total" "$base"
+    ui_progress "$f_new" "$f_skip" "$f_err" "$f_total" "$base"
 }
 
 # Updates main's local global_mode, counters (c_new, c_skip, c_err), and err_list.
@@ -959,7 +1004,7 @@ process_folder() {
         return 0
     fi
 
-    local f_done=0 f_total=$(( ${#pdf_files[@]} + ${#copy_files[@]} ))
+    local f_new=0 f_skip=0 f_err=0 f_total=$(( ${#pdf_files[@]} + ${#copy_files[@]} ))
     local -a sync_skips=()
     local sync_pdf=0 sync_cp=0 sync_7z=0
     if [[ "$mode" == "1" ]]; then
@@ -1010,23 +1055,26 @@ process_folder() {
             sync_skips+=("$arch_name")
             sync_7z=$((sync_7z + 1))
             c_skip=$((c_skip + 1))
+            f_skip=$((f_skip + 1))
         elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
             ui_progress_clear
             sl_dry "7Z COMBINED (${#zip_files[@]} file(s)) -> $dst"
             c_new=$((c_new + 1))
+            f_new=$((f_new + 1))
         else
-            ui_progress "$f_done" "$f_total" "$arch_name"
+            ui_progress "$f_new" "$f_skip" "$f_err" "$f_total" "$arch_name"
             if invoke_7z_combined "$dst" "${zip_files[@]}"; then
                 ui_tag '✓' "$(ui_pill "7Z-C" "$P_CYAN") $(ui_filename "$arch_name") ${C_GRAY}(${#zip_files[@]} file(s))${C_RESET}" "$C_GREEN" "$C_WHITE"
                 c_new=$((c_new + 1))
+                f_new=$((f_new + 1))
             else
                 ui_tag '✗' "$(ui_pill "FAIL" "$P_RED") ${C_RED}Combined 7z failed: ${label}${C_RESET}" "$C_RED" "$C_RED"
                 err_list+=("7Z COMBINED FAIL: $src_dir")
                 c_err=$((c_err + 1))
+                f_err=$((f_err + 1))
             fi
         fi
-        f_done=$((f_done + 1))
-        ui_progress "$f_done" "$f_total" "$arch_name"
+        ui_progress "$f_new" "$f_skip" "$f_err" "$f_total" "$arch_name"
     elif [[ "$mode" == "1" ]]; then
         for f in "${zip_files[@]}"; do
             base="${f##*/}"
