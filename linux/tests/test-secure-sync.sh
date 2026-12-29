@@ -776,6 +776,46 @@ else
 fi
 
 # ---------------------------------------------------------------------------
+# Test 13: CLI validation, empty restriction password, and dry-run summary
+# ---------------------------------------------------------------------------
+section "13. CLI validation, empty password, and dry-run summary"
+VAULT_VAL="$SANDBOX/ValVault"
+mkdir -p "$VAULT_VAL"
+printf 'hello\n' > "$VAULT_VAL/note.txt"
+
+assert_exit() {
+    local expected="$1" desc="$2" pw_input="$3"
+    shift 3
+    local rc=0
+    printf '%s' "$pw_input" | bash "$TARGET_SCRIPT" "$@" >/dev/null 2>&1 || rc=$?
+    if (( rc == expected )); then
+        pass "$desc"
+    else
+        fail "$desc (expected exit $expected, got $rc)"
+    fi
+}
+
+assert_exit 2 "Invalid --mode rejected with exit 2"       "$PW_RESTRICTED" -m 9 "$VAULT_VAL"
+assert_exit 2 "Missing --mode value rejected with exit 2" "$PW_RESTRICTED" -m
+assert_exit 2 "Unexpected extra arg rejected with exit 2" "$PW_RESTRICTED" "$VAULT_VAL" "$VAULT_VAL"
+assert_exit 1 "Nonexistent source dir exits 1"            "$PW_RESTRICTED" -m 1 "$SANDBOX/no-such-dir"
+
+empty_pw_out="$(printf '\n\n' | bash "$TARGET_SCRIPT" -m 1 "$VAULT_VAL" 2>&1 || true)"
+assert_exit 1 "Empty restriction password rejected with exit 1" $'\n\n' -m 1 "$VAULT_VAL"
+if grep -Fq "Restriction password cannot be empty" <<<"$empty_pw_out"; then
+    pass "Empty restriction password prints diagnostic"
+else
+    fail "Empty restriction password diagnostic missing (output: $empty_pw_out)"
+fi
+
+dry_out="$(printf '%s' "$PW_RESTRICTED" | bash "$TARGET_SCRIPT" -n -m 1 "$VAULT_VAL" 2>&1 || true)"
+if grep -Fq "[dry-run] Summary: 1 planned, 0 already current, 0 errors, 0 orphans" <<<"$dry_out"; then
+    pass "Dry-run prints summary line with planned count"
+else
+    fail "Dry-run summary line missing or wrong (output: $dry_out)"
+fi
+
+# ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
 printf '\n========================================\n'
