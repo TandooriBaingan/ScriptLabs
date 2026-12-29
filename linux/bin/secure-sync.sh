@@ -64,6 +64,8 @@ fi
 
 # ── Colors (disabled when NO_COLOR is set or output is non-TTY) ───────────────
 C_RESET="" C_CYAN="" C_BLUE="" C_GREEN="" C_YELLOW="" C_RED="" C_MAGENTA="" C_GRAY="" C_WHITE=""
+GRAD_COLS=("" "" "" "" "" "")
+TUI_INNER=58
 if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
     C_RESET=$'\033[0m'
     C_CYAN=$'\033[1;36m'
@@ -74,6 +76,25 @@ if [[ -t 1 && -t 2 && -z "${NO_COLOR:-}" ]]; then
     C_MAGENTA=$'\033[1;35m'
     C_GRAY=$'\033[0;90m'
     C_WHITE=$'\033[0;37m'
+    if [[ "${COLORTERM:-}" == *truecolor* || "${COLORTERM:-}" == *24bit* ]]; then
+        GRAD_COLS=(
+            $'\033[1;38;2;34;211;238m'
+            $'\033[1;38;2;38;198;244m'
+            $'\033[1;38;2;56;189;248m'
+            $'\033[1;38;2;75;175;249m'
+            $'\033[1;38;2;96;165;250m'
+            $'\033[1;38;2;59;130;246m'
+        )
+    else
+        GRAD_COLS=(
+            $'\033[1;38;5;51m'
+            $'\033[1;38;5;45m'
+            $'\033[1;38;5;39m'
+            $'\033[1;38;5;33m'
+            $'\033[1;38;5;27m'
+            $'\033[1;38;5;26m'
+        )
+    fi
 fi
 
 # ── Constants & Global State ──────────────────────────────────────────────────
@@ -111,9 +132,56 @@ ui_sep() {
     printf '  %s%s%s\n' "$C_GRAY" "────────────────────────────────────────────────────────────" "$C_RESET"
 }
 
+ui_box_rule() {
+    local left="$1" right="$2" col="${3:-$C_GRAY}" line="" i
+    for (( i = 0; i < TUI_INNER; i++ )); do line+="─"; done
+    printf '  %s%s%s%s%s\n' "$col" "$left" "$line" "$right" "$C_RESET"
+}
+
+# Print a 44-char banner line inside the card with a 6-stop cyan→blue gradient.
+ui_banner_line() {
+    local text="$1" len=${#1} i=0 step=8 chunk pad
+    printf '  %s│%s  ' "${GRAD_COLS[0]:-$C_CYAN}" "$C_RESET"
+    local seg=0
+    while (( i < len )); do
+        chunk="${text:i:step}"
+        printf '%s%s%s' "${GRAD_COLS[seg]}" "$chunk" "$C_RESET"
+        i=$((i + step))
+        (( seg < 5 )) && seg=$((seg + 1))
+    done
+    pad=$((TUI_INNER - 2 - len))
+    (( pad > 0 )) && printf '%*s' "$pad" ""
+    printf '%s│%s\n' "${GRAD_COLS[5]:-$C_BLUE}" "$C_RESET"
+}
+
+ui_banner() {
+    local cols="${COLUMNS:-}"
+    if [[ -z "$cols" ]] && command -v tput >/dev/null 2>&1; then
+        cols="$(tput cols 2>/dev/null || printf '80')"
+    fi
+    cols="${cols:-80}"
+    if (( cols < 64 )); then
+        printf '\n  %sSECURE SYNC%s  %s|  Encrypt & Mirror%s\n\n' \
+            "${GRAD_COLS[0]:-$C_CYAN}" "$C_RESET" "$C_GRAY" "$C_RESET"
+        return 0
+    fi
+    local sub="encrypt & mirror  ·  qpdf AES-256  ·  7z -mhe=on"
+    local pad=$((TUI_INNER - 2 - ${#sub}))
+    printf '\n'
+    ui_box_rule "╭" "╮" "${GRAD_COLS[2]:-$C_CYAN}"
+    ui_banner_line "█▀▀ █▀▀ █▀▀ █ █ █▀█ █▀▀     █▀▀ █ █ █▄ █ █▀▀"
+    ui_banner_line "▀▀█ █▀▀ █   █ █ █▀▄ █▀▀  ·  ▀▀█  █  █ ▀█ █  "
+    ui_banner_line "▀▀▀ ▀▀▀ ▀▀▀ ▀▀▀ ▀ ▀ ▀▀▀     ▀▀▀  ▀  ▀  ▀ ▀▀▀"
+    printf '  %s│%s  %s%s%s' "${GRAD_COLS[1]:-$C_CYAN}" "$C_RESET" "$C_GRAY" "$sub" "$C_RESET"
+    (( pad > 0 )) && printf '%*s' "$pad" ""
+    printf '%s│%s\n' "${GRAD_COLS[5]:-$C_BLUE}" "$C_RESET"
+    ui_box_rule "╰" "╯" "${GRAD_COLS[4]:-$C_BLUE}"
+    printf '\n'
+}
+
 ui_tag() {
     local tag="$1" msg="$2" tag_col="${3:-$C_GRAY}" msg_col="${4:-$C_WHITE}"
-    printf '    %s[%s]%s %s%s%s\n' "$tag_col" "$tag" "$C_RESET" "$msg_col" "$msg" "$C_RESET"
+    printf '    %s%s%s %s%s%s\n' "$tag_col" "$tag" "$C_RESET" "$msg_col" "$msg" "$C_RESET"
 }
 
 mode_label() {
@@ -180,7 +248,7 @@ check_tools() {
         else
             QPDF_NAMED_ENC=0
         fi
-        ui_tag ' OK ' "qpdf -> $qpdf_path (${qpdf_ver:-unknown})" "$C_GREEN" "$C_GRAY"
+        ui_tag '✓' "qpdf -> $qpdf_path (${qpdf_ver:-unknown})" "$C_GREEN" "$C_GRAY"
     else
         missing=1
     fi
@@ -203,7 +271,7 @@ check_tools() {
             missing=1
         else
             sz_ver="$(grep -m1 -E '7-Zip' <<<"$sz_banner" || true)"
-            ui_tag ' OK ' "$SEVENZ_BIN -> $sz_path (${sz_ver:-upstream 7-Zip})" "$C_GREEN" "$C_GRAY"
+            ui_tag '✓' "$SEVENZ_BIN -> $sz_path (${sz_ver:-upstream 7-Zip})" "$C_GREEN" "$C_GRAY"
         fi
     fi
 
@@ -857,8 +925,7 @@ main() {
     local preset_mode=""
     parse_args "$@"
 
-    printf '\n  %sSECURE SYNC%s  %s|  Interactive Encrypt-and-Mirror%s\n\n' \
-        "$C_CYAN" "$C_RESET" "$C_GRAY" "$C_RESET"
+    ui_banner
 
     check_tools || exit 1
 
