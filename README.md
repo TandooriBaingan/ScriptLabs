@@ -26,11 +26,12 @@ ScriptLabs/
 | `secure-sync.sh` | Interactive encrypt-and-mirror tool (`qpdf` AES-256 for PDFs + `7z` header-encrypted archives for other files), stdin passwords, mtime currency, orphan reporting | [secure-sync.md](linux/docs/secure-sync.md) |
 | `standard-folders.sh` | Safely point XDG user folders (`Pictures`, `Videos`, `Music`) and optional symlinks at custom library paths with SHA-256 verified `--merge` | [standard-folders.md](linux/docs/standard-folders.md) |
 
-### Preview — `secure-sync.sh`
-
-Full-color terminal TUI with a `cyan → blue → violet` gradient banner, ANSI pills, auto-threshold `↷` skip reporting, live outcome-colored progress bar, and stacked summary card. See [linux/docs/secure-sync.md](linux/docs/secure-sync.md) for full usage and verification examples.
+<details>
+<summary>Preview — <code>secure-sync.sh</code> TUI</summary>
 
 ![secure-sync.sh TUI Preview](linux/docs/assets/secure-sync-tui.png)
+
+</details>
 
 ## Quick Start (Linux)
 
