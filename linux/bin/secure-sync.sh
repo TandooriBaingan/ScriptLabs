@@ -125,6 +125,7 @@ fi
 readonly COPY_EXTS=("zip" "7z" "rar" "iso" "docx" "xlsx")
 readonly SKIP_EXTS=("bat" "cmd" "ps1" "sh")
 readonly MENU_FILE_PREVIEW_LIMIT=25
+readonly SKIP_DETAIL_LIMIT=10
 
 SEVENZ_BIN=""
 QPDF_NAMED_ENC=0
@@ -845,13 +846,36 @@ prepare_mirror_tree() {
     done < <(find "$SOURCE_DIR" -type d -print0)
 }
 
-# Updates main's local counters (c_new, c_skip, c_err), err_list, and caller's f_done/f_total.
+# Option C auto-threshold skip reporter: per-file <= SKIP_DETAIL_LIMIT, grouped > limit.
+ui_emit_skips() {
+    local pill_lbl="$1" pill_style="$2" group_msg="$3"
+    shift 3
+    (( $# > 0 )) || return 0
+    local pill
+    pill="$(ui_pill "$pill_lbl" "$pill_style")"
+    if (( $# <= SKIP_DETAIL_LIMIT )); then
+        local item
+        for item in "$@"; do
+            ui_tag '↷' "$pill $(ui_filename "$item")" "$C_GRAY" "$C_GRAY"
+        done
+    else
+        ui_tag '↷' "$pill $# $group_msg" "$C_GRAY" "$C_GRAY"
+    fi
+}
+
+# Updates main's local counters (c_new, c_skip, c_err), err_list, and caller's f_done/f_total/sync_skips.
 run_item() {
     local kind="$1" tag="$2" tag_col="$3" err_prefix="$4" fn="$5" src="$6" dst="$7"
     local base="${src##*/}"
     if is_output_current "$src" "$dst"; then
         c_skip=$((c_skip + 1))
         f_done=$((f_done + 1))
+        sync_skips+=("$base")
+        case "$kind" in
+            QPDF) sync_pdf=$((sync_pdf + 1)) ;;
+            COPY) sync_cp=$((sync_cp + 1)) ;;
+            7Z)   sync_7z=$((sync_7z + 1)) ;;
+        esac
         ui_progress "$f_done" "$f_total" "$base"
         return 0
     fi
@@ -936,6 +960,8 @@ process_folder() {
     fi
 
     local f_done=0 f_total=$(( ${#pdf_files[@]} + ${#copy_files[@]} ))
+    local -a sync_skips=()
+    local sync_pdf=0 sync_cp=0 sync_7z=0
     if [[ "$mode" == "1" ]]; then
         f_total=$((f_total + ${#zip_files[@]}))
     elif [[ "$mode" == "2" ]] && (( ${#zip_files[@]} > 0 )); then
@@ -967,8 +993,7 @@ process_folder() {
 
     # 3. Non-PDF encryption
     if [[ "$mode" == "3" ]] || (( ${#zip_files[@]} == 0 )); then
-        ui_progress_clear
-        return 0
+        :
     elif [[ "$mode" == "2" ]]; then
         local folder_leaf arch_name newest_src
         folder_leaf="${src_dir##*/}"
@@ -982,7 +1007,8 @@ process_folder() {
         done
 
         if is_combined_current "$src_dir" "$newest_src" "$dst"; then
-            ui_tag '↷' "$(ui_pill "SYNC" "$P_GRAY") $(ui_filename "$arch_name") ${C_GRAY}(up to date)${C_RESET}" "$C_GRAY" "$C_GRAY"
+            sync_skips+=("$arch_name")
+            sync_7z=$((sync_7z + 1))
             c_skip=$((c_skip + 1))
         elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
             ui_progress_clear
@@ -1008,6 +1034,23 @@ process_folder() {
         done
     fi
     ui_progress_clear
+
+    if [[ "$SL_DRY_RUN" -eq 0 ]]; then
+        if (( ${#sync_skips[@]} > 0 )); then
+            local sync_parts=""
+            (( sync_pdf > 0 )) && sync_parts+="${sync_pdf} PDF · "
+            (( sync_cp  > 0 )) && sync_parts+="${sync_cp} CP · "
+            (( sync_7z  > 0 )) && sync_parts+="${sync_7z} 7Z · "
+            sync_parts="${sync_parts% · }"
+            ui_emit_skips "SYNC" "$P_GRAY" "synced (${sync_parts})" "${sync_skips[@]}"
+        fi
+        if [[ "$mode" == "3" ]] && (( ${#zip_files[@]} > 0 )); then
+            ui_emit_skips "MODE" "$P_PURPLE" "skipped (Mode 3: QPDF only)" "${zip_files[@]}"
+        fi
+        if (( ${#skip_files[@]} > 0 )); then
+            ui_emit_skips "IGNR" "$P_AMBER" "excluded script(s)" "${skip_files[@]}"
+        fi
+    fi
 }
 
 # Reads main's local counters (c_new, c_skip, c_err) and err_list.
