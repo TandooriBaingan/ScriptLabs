@@ -89,7 +89,6 @@ LOG_ERR=""
 LOG_ORP=""
 USER_PASS=""
 OWNER_PASS=""
-PRESET_MODE=""
 EXT_LOWER=""
 
 ACTIVE_TMP_DST=""
@@ -275,20 +274,12 @@ invoke_qpdf() {
     rm -f -- "$tmp_dst"
 
     local ok=1
-    if [[ -z "$USER_PASS" ]]; then
-        if run_qpdf_encrypt "$src" "$tmp_dst" "$OWNER_PASS"; then
-            ok=0
-        elif run_qpdf_encrypt "$src" "$tmp_dst" "__NONE__"; then
-            ok=0
-        fi
-    else
-        if run_qpdf_encrypt "$src" "$tmp_dst" "$OWNER_PASS"; then
-            ok=0
-        elif [[ "$USER_PASS" != "$OWNER_PASS" ]] && run_qpdf_encrypt "$src" "$tmp_dst" "$USER_PASS"; then
-            ok=0
-        elif run_qpdf_encrypt "$src" "$tmp_dst" "__NONE__"; then
-            ok=0
-        fi
+    if run_qpdf_encrypt "$src" "$tmp_dst" "$OWNER_PASS"; then
+        ok=0
+    elif [[ -n "$USER_PASS" && "$USER_PASS" != "$OWNER_PASS" ]] && run_qpdf_encrypt "$src" "$tmp_dst" "$USER_PASS"; then
+        ok=0
+    elif run_qpdf_encrypt "$src" "$tmp_dst" "__NONE__"; then
+        ok=0
     fi
 
     if (( ok == 0 )); then
@@ -550,8 +541,9 @@ write_orphan_log() {
     fi
 }
 
-# ── Main ──────────────────────────────────────────────────────────────────────
-main() {
+# ── Main Phases ───────────────────────────────────────────────────────────────
+# Sets globals SOURCE_DIR, SL_DRY_RUN, and caller's local preset_mode.
+parse_args() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             -n|--dry-run)
@@ -560,9 +552,9 @@ main() {
                 ;;
             -m|--mode)
                 [[ $# -lt 2 ]] && { sl_error "--mode requires an argument (1-4)"; exit 2; }
-                PRESET_MODE="$2"
-                if [[ ! "$PRESET_MODE" =~ ^[1234]$ ]]; then
-                    sl_error "Invalid mode '$PRESET_MODE' (must be 1, 2, 3, or 4)"
+                preset_mode="$2"
+                if [[ ! "$preset_mode" =~ ^[1234]$ ]]; then
+                    sl_error "Invalid mode '$preset_mode' (must be 1, 2, 3, or 4)"
                     exit 2
                 fi
                 shift 2
@@ -610,20 +602,9 @@ main() {
         sl_error "Refusing to run Secure Sync on '/'"
         exit 1
     fi
+}
 
-    printf '\n  %sSECURE SYNC%s  %s|  Interactive Encrypt-and-Mirror%s\n\n' \
-        "$C_CYAN" "$C_RESET" "$C_GRAY" "$C_RESET"
-
-    check_tools || exit 1
-
-    local parent_dir leaf_name
-    parent_dir="$(dirname -- "$SOURCE_DIR")"
-    parent_dir="${parent_dir%/}"
-    leaf_name="${SOURCE_DIR##*/}"
-    MIRROR_DIR="${parent_dir}/${leaf_name}-Encrypted"
-    LOG_ERR="$MIRROR_DIR/sync_errors.log"
-    LOG_ORP="$MIRROR_DIR/sync_orphans.log"
-
+prompt_passwords() {
     printf '\n'
     ui_sep
     printf '  %sSource  :%s %s\n' "$C_GRAY" "$C_RESET" "$SOURCE_DIR"
@@ -653,10 +634,12 @@ main() {
 
     ui_sep
     printf '\n'
+}
 
-    # Single-pass discovery of directories with at least one processable file
+# Single-pass discovery of directories with at least one processable file (NUL-delimited).
+discover_active_dirs() {
     declare -A seen_dirs=()
-    local f d
+    local f
     while IFS= read -r -d '' f; do
         get_ext_lower "$f"
         if ! in_list "$EXT_LOWER" "${SKIP_EXTS[@]}"; then
@@ -664,228 +647,174 @@ main() {
         fi
     done < <(find "$SOURCE_DIR" -type f -print0)
 
-    local -a active_dirs=()
     if (( ${#seen_dirs[@]} > 0 )); then
-        while IFS= read -r -d '' d; do
-            active_dirs+=("$d")
-        done < <(printf '%s\0' "${!seen_dirs[@]}" | LC_ALL=C sort -z)
+        printf '%s\0' "${!seen_dirs[@]}" | LC_ALL=C sort -z
     fi
+}
 
-    if (( ${#active_dirs[@]} == 0 )); then
-        sl_warn "No processable files found."
-        if [[ -d "$MIRROR_DIR" ]]; then
-            scan_orphans
-            if [[ "$SL_DRY_RUN" -eq 1 ]]; then
-                sl_dry "Orphan scan preview: ${#ORPHANS[@]} orphan(s) currently in mirror"
-            else
-                rm -f -- "$LOG_ERR"
-                write_orphan_log
-                (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP (${#ORPHANS[@]} orphan(s))" "$C_YELLOW" "$C_YELLOW"
-            fi
-        fi
-        exit 0
-    fi
-
-    sl_info "Found ${#active_dirs[@]} folder(s) with processable files."
-
-    # Mirror directory structure first
+prepare_mirror_tree() {
     if [[ "$SL_DRY_RUN" -eq 1 ]]; then
         sl_dry "Would create mirror directory tree under $MIRROR_DIR"
+        return 0
+    fi
+    mkdir -p "$MIRROR_DIR"
+    rm -f -- "$LOG_ERR"
+    local dir rel
+    while IFS= read -r -d '' dir; do
+        rel="${dir#"$SOURCE_DIR"}"
+        rel="${rel#/}"
+        if [[ -n "$rel" ]]; then
+            mkdir -p "$MIRROR_DIR/$rel"
+        fi
+    done < <(find "$SOURCE_DIR" -type d -print0)
+}
+
+# Updates main's local counters (c_new, c_skip, c_err) and err_list.
+run_item() {
+    local kind="$1" tag="$2" tag_col="$3" fail_msg="$4" err_prefix="$5" fn="$6" src="$7" dst="$8"
+    if is_output_current "$src" "$dst"; then
+        c_skip=$((c_skip + 1))
+        return 0
+    fi
+    if [[ "$SL_DRY_RUN" -eq 1 ]]; then
+        sl_dry "$kind $src -> $dst"
+        c_new=$((c_new + 1))
+        return 0
+    fi
+    ui_tag "$tag" "${src##*/}" "$tag_col" "$C_WHITE"
+    if "$fn" "$src" "$dst"; then
+        c_new=$((c_new + 1))
     else
-        mkdir -p "$MIRROR_DIR"
-        rm -f -- "$LOG_ERR"
-        local dir rel
-        while IFS= read -r -d '' dir; do
-            rel="${dir#"$SOURCE_DIR"}"
-            rel="${rel#/}"
-            [[ -n "$rel" ]] && mkdir -p "$MIRROR_DIR/$rel"
-        done < <(find "$SOURCE_DIR" -type d -print0)
+        ui_tag ' ✗  ' "$fail_msg" "$C_RED" "$C_RED"
+        err_list+=("$err_prefix: $src")
+        c_err=$((c_err + 1))
+    fi
+}
+
+# Updates main's local global_mode, counters (c_new, c_skip, c_err), and err_list.
+process_folder() {
+    local src_dir="$1" idx="$2" total="$3"
+    local rel_dir label tgt_dir mode choice f
+    rel_dir="${src_dir#"$SOURCE_DIR"}"
+    rel_dir="${rel_dir#/}"
+    label="[Root]"
+    tgt_dir="$MIRROR_DIR"
+    if [[ -n "$rel_dir" ]]; then
+        label="$rel_dir"
+        tgt_dir="$MIRROR_DIR/$rel_dir"
     fi
 
-    local global_mode="$PRESET_MODE"
-    local c_new=0 c_skip=0 c_err=0
-    local -a err_list=()
-    local total=${#active_dirs[@]}
-    local idx=0
-    local src_dir rel_dir label tgt_dir mode choice
-
-    for src_dir in "${active_dirs[@]}"; do
-        idx=$((idx + 1))
-        rel_dir="${src_dir#"$SOURCE_DIR"}"
-        rel_dir="${rel_dir#/}"
-        label="[Root]"
-        tgt_dir="$MIRROR_DIR"
-        if [[ -n "$rel_dir" ]]; then
-            label="$rel_dir"
-            tgt_dir="$MIRROR_DIR/$rel_dir"
-        fi
-
-        local -a pdf_files=() copy_files=() zip_files=()
-        while IFS= read -r -d '' f; do
-            get_ext_lower "$f"
-            if in_list "$EXT_LOWER" "${SKIP_EXTS[@]}"; then
-                continue
-            elif [[ "$EXT_LOWER" == "pdf" ]]; then
-                pdf_files+=("$f")
-            elif in_list "$EXT_LOWER" "${COPY_EXTS[@]}"; then
-                copy_files+=("$f")
-            else
-                zip_files+=("$f")
-            fi
-        done < <(find "$src_dir" -maxdepth 1 -type f -print0 | LC_ALL=C sort -z)
-
-        mode=""
-        if [[ -n "$global_mode" ]]; then
-            mode="$global_mode"
-            printf '\n  %s[%d/%d] %s  (global: %s)%s\n' \
-                "$C_GRAY" "$idx" "$total" "$label" "$(mode_label "$global_mode")" "$C_RESET"
-        else
-            if (( ${#zip_files[@]} > 0 )); then
-                choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}" "${zip_files[@]}")" \
-                    || { sl_warn "Aborted by user (EOF)."; exit 130; }
-            else
-                choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}")" \
-                    || { sl_warn "Aborted by user (EOF)."; exit 130; }
-            fi
-
-            if [[ "$choice" == "A" ]]; then
-                printf '\n  %sApply which mode to ALL remaining folders?%s\n' "$C_MAGENTA" "$C_RESET" >&2
-                printf '    [1] Individual .7z   [2] Combined .7z   [3] QPDF only   [4] Skip all\n\n' >&2
-                global_mode="$(read_choice "  Apply to ALL [1/2/3/4]: " "1|2|3|4")" \
-                    || { sl_warn "Aborted by user (EOF)."; exit 130; }
-                mode="$global_mode"
-            else
-                mode="$choice"
-            fi
-        fi
-
-        if [[ "$mode" == "4" ]]; then
-            if [[ "$SL_DRY_RUN" -eq 1 ]]; then
-                sl_dry "SKIP folder: $label"
-            else
-                ui_tag 'SKIP' "$label" "$C_GRAY" "$C_GRAY"
-            fi
+    local -a pdf_files=() copy_files=() zip_files=()
+    while IFS= read -r -d '' f; do
+        get_ext_lower "$f"
+        if in_list "$EXT_LOWER" "${SKIP_EXTS[@]}"; then
             continue
+        elif [[ "$EXT_LOWER" == "pdf" ]]; then
+            pdf_files+=("$f")
+        elif in_list "$EXT_LOWER" "${COPY_EXTS[@]}"; then
+            copy_files+=("$f")
+        else
+            zip_files+=("$f")
+        fi
+    done < <(find "$src_dir" -maxdepth 1 -type f -print0 | LC_ALL=C sort -z)
+
+    if [[ -n "$global_mode" ]]; then
+        mode="$global_mode"
+        printf '\n  %s[%d/%d] %s  (global: %s)%s\n' \
+            "$C_GRAY" "$idx" "$total" "$label" "$(mode_label "$global_mode")" "$C_RESET"
+    else
+        if (( ${#zip_files[@]} > 0 )); then
+            choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}" "${zip_files[@]}")" \
+                || { sl_warn "Aborted by user (EOF)."; exit 130; }
+        else
+            choice="$(prompt_folder_mode "$label" "$idx" "$total" "${#pdf_files[@]}" "${#copy_files[@]}")" \
+                || { sl_warn "Aborted by user (EOF)."; exit 130; }
         fi
 
-        local dst base stem
-        # 1. PDFs -> always qpdf
-        if (( ${#pdf_files[@]} > 0 )); then
-            for f in "${pdf_files[@]}"; do
-                base="${f##*/}"
-                stem="${base%.*}"
-                if [[ -z "$USER_PASS" ]]; then
-                    dst="$tgt_dir/${stem}-Restricted.pdf"
-                else
-                    dst="$tgt_dir/${stem}-Encrypted.pdf"
-                fi
-
-                if is_output_current "$f" "$dst"; then
-                    c_skip=$((c_skip + 1))
-                    continue
-                fi
-
-                if [[ "$SL_DRY_RUN" -eq 1 ]]; then
-                    sl_dry "QPDF $f -> $dst"
-                    c_new=$((c_new + 1))
-                else
-                    ui_tag 'QPDF' "$base" "$C_BLUE" "$C_WHITE"
-                    if invoke_qpdf "$f" "$dst"; then
-                        c_new=$((c_new + 1))
-                    else
-                        ui_tag ' ✗  ' "QPDF failed: $base" "$C_RED" "$C_RED"
-                        err_list+=("QPDF FAIL: $f")
-                        c_err=$((c_err + 1))
-                    fi
-                fi
-            done
+        if [[ "$choice" == "A" ]]; then
+            printf '\n  %sApply which mode to ALL remaining folders?%s\n' "$C_MAGENTA" "$C_RESET" >&2
+            printf '    [1] Individual .7z   [2] Combined .7z   [3] QPDF only   [4] Skip all\n\n' >&2
+            global_mode="$(read_choice "  Apply to ALL [1/2/3/4]: " "1|2|3|4")" \
+                || { sl_warn "Aborted by user (EOF)."; exit 130; }
+            mode="$global_mode"
+        else
+            mode="$choice"
         fi
+    fi
 
-        # 2. Copy-as-is files
-        if (( ${#copy_files[@]} > 0 )); then
-            for f in "${copy_files[@]}"; do
-                base="${f##*/}"
-                dst="$tgt_dir/$base"
-
-                if is_output_current "$f" "$dst"; then
-                    c_skip=$((c_skip + 1))
-                    continue
-                fi
-
-                if [[ "$SL_DRY_RUN" -eq 1 ]]; then
-                    sl_dry "COPY $f -> $dst"
-                    c_new=$((c_new + 1))
-                else
-                    ui_tag 'COPY' "$base" "$C_GRAY" "$C_WHITE"
-                    if safe_copy "$f" "$dst"; then
-                        c_new=$((c_new + 1))
-                    else
-                        ui_tag ' ✗  ' "COPY failed: $base" "$C_RED" "$C_RED"
-                        err_list+=("COPY FAIL: $f")
-                        c_err=$((c_err + 1))
-                    fi
-                fi
-            done
+    if [[ "$mode" == "4" ]]; then
+        if [[ "$SL_DRY_RUN" -eq 1 ]]; then
+            sl_dry "SKIP folder: $label"
+        else
+            ui_tag 'SKIP' "$label" "$C_GRAY" "$C_GRAY"
         fi
+        return 0
+    fi
 
-        # 3. Non-PDF encryption
-        if [[ "$mode" == "3" ]] || (( ${#zip_files[@]} == 0 )); then
-            :
-        elif [[ "$mode" == "2" ]]; then
-            local folder_leaf arch_name newest_src
-            folder_leaf="${src_dir##*/}"
-            # Matches PS1 naming parity (_<FolderName>-Combined.7z even for [Root])
-            arch_name="_${folder_leaf}-Combined.7z"
-            dst="$tgt_dir/$arch_name"
+    local dst base stem
+    # 1. PDFs -> always qpdf
+    if (( ${#pdf_files[@]} > 0 )); then
+        for f in "${pdf_files[@]}"; do
+            base="${f##*/}"
+            stem="${base%.*}"
+            if [[ -z "$USER_PASS" ]]; then
+                dst="$tgt_dir/${stem}-Restricted.pdf"
+            else
+                dst="$tgt_dir/${stem}-Encrypted.pdf"
+            fi
+            run_item "QPDF" "QPDF" "$C_BLUE" "QPDF failed: $base" "QPDF FAIL" invoke_qpdf "$f" "$dst"
+        done
+    fi
 
-            newest_src="${zip_files[0]}"
-            for f in "${zip_files[@]}"; do
-                [[ "$f" -nt "$newest_src" ]] && newest_src="$f"
-            done
+    # 2. Copy-as-is files
+    if (( ${#copy_files[@]} > 0 )); then
+        for f in "${copy_files[@]}"; do
+            base="${f##*/}"
+            run_item "COPY" "COPY" "$C_GRAY" "COPY failed: $base" "COPY FAIL" safe_copy "$f" "$tgt_dir/$base"
+        done
+    fi
 
-            if is_combined_current "$src_dir" "$newest_src" "$dst"; then
-                ui_tag 'SKIP' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
-                c_skip=$((c_skip + 1))
-            elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
-                sl_dry "7Z COMBINED (${#zip_files[@]} file(s)) -> $dst"
+    # 3. Non-PDF encryption
+    if [[ "$mode" == "3" ]] || (( ${#zip_files[@]} == 0 )); then
+        return 0
+    elif [[ "$mode" == "2" ]]; then
+        local folder_leaf arch_name newest_src
+        folder_leaf="${src_dir##*/}"
+        # Matches PS1 naming parity (_<FolderName>-Combined.7z even for [Root])
+        arch_name="_${folder_leaf}-Combined.7z"
+        dst="$tgt_dir/$arch_name"
+
+        newest_src="${zip_files[0]}"
+        for f in "${zip_files[@]}"; do
+            [[ "$f" -nt "$newest_src" ]] && newest_src="$f"
+        done
+
+        if is_combined_current "$src_dir" "$newest_src" "$dst"; then
+            ui_tag 'SKIP' "$arch_name (combined archive up to date)" "$C_GRAY" "$C_GRAY"
+            c_skip=$((c_skip + 1))
+        elif [[ "$SL_DRY_RUN" -eq 1 ]]; then
+            sl_dry "7Z COMBINED (${#zip_files[@]} file(s)) -> $dst"
+            c_new=$((c_new + 1))
+        else
+            ui_tag ' 7Z ' "$arch_name <- ${#zip_files[@]} file(s)" "$C_CYAN" "$C_WHITE"
+            if invoke_7z_combined "$dst" "${zip_files[@]}"; then
                 c_new=$((c_new + 1))
             else
-                ui_tag ' 7Z ' "$arch_name <- ${#zip_files[@]} file(s)" "$C_CYAN" "$C_WHITE"
-                if invoke_7z_combined "$dst" "${zip_files[@]}"; then
-                    c_new=$((c_new + 1))
-                else
-                    ui_tag ' ✗  ' "Combined 7z failed: $label" "$C_RED" "$C_RED"
-                    err_list+=("7Z COMBINED FAIL: $src_dir")
-                    c_err=$((c_err + 1))
-                fi
+                ui_tag ' ✗  ' "Combined 7z failed: $label" "$C_RED" "$C_RED"
+                err_list+=("7Z COMBINED FAIL: $src_dir")
+                c_err=$((c_err + 1))
             fi
-        elif [[ "$mode" == "1" ]]; then
-            for f in "${zip_files[@]}"; do
-                base="${f##*/}"
-                dst="$tgt_dir/${base}.7z"
-
-                if is_output_current "$f" "$dst"; then
-                    c_skip=$((c_skip + 1))
-                    continue
-                fi
-
-                if [[ "$SL_DRY_RUN" -eq 1 ]]; then
-                    sl_dry "7Z $f -> $dst"
-                    c_new=$((c_new + 1))
-                else
-                    ui_tag ' 7Z ' "$base" "$C_GREEN" "$C_WHITE"
-                    if invoke_7z_single "$f" "$dst"; then
-                        c_new=$((c_new + 1))
-                    else
-                        ui_tag ' ✗  ' "7z failed: $base" "$C_RED" "$C_RED"
-                        err_list+=("7Z FAIL: $f")
-                        c_err=$((c_err + 1))
-                    fi
-                fi
-            done
         fi
-    done
+    elif [[ "$mode" == "1" ]]; then
+        for f in "${zip_files[@]}"; do
+            base="${f##*/}"
+            run_item "7Z" " 7Z " "$C_GREEN" "7z failed: $base" "7Z FAIL" invoke_7z_single "$f" "$tgt_dir/${base}.7z"
+        done
+    fi
+}
 
+# Reads main's local counters (c_new, c_skip, c_err) and err_list.
+report_summary() {
     # Orphan scan (additive mirror: never deletes mirror or source files)
     scan_orphans
 
@@ -921,6 +850,63 @@ main() {
     (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
 
     (( c_err == 0 ))
+}
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+main() {
+    local preset_mode=""
+    parse_args "$@"
+
+    printf '\n  %sSECURE SYNC%s  %s|  Interactive Encrypt-and-Mirror%s\n\n' \
+        "$C_CYAN" "$C_RESET" "$C_GRAY" "$C_RESET"
+
+    check_tools || exit 1
+
+    local parent_dir leaf_name
+    parent_dir="$(dirname -- "$SOURCE_DIR")"
+    parent_dir="${parent_dir%/}"
+    leaf_name="${SOURCE_DIR##*/}"
+    MIRROR_DIR="${parent_dir}/${leaf_name}-Encrypted"
+    LOG_ERR="$MIRROR_DIR/sync_errors.log"
+    LOG_ORP="$MIRROR_DIR/sync_orphans.log"
+
+    prompt_passwords
+
+    local -a active_dirs=()
+    local d
+    while IFS= read -r -d '' d; do
+        active_dirs+=("$d")
+    done < <(discover_active_dirs)
+
+    if (( ${#active_dirs[@]} == 0 )); then
+        sl_warn "No processable files found."
+        if [[ -d "$MIRROR_DIR" ]]; then
+            scan_orphans
+            if [[ "$SL_DRY_RUN" -eq 1 ]]; then
+                sl_dry "Orphan scan preview: ${#ORPHANS[@]} orphan(s) currently in mirror"
+            else
+                rm -f -- "$LOG_ERR"
+                write_orphan_log
+                (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP (${#ORPHANS[@]} orphan(s))" "$C_YELLOW" "$C_YELLOW"
+            fi
+        fi
+        exit 0
+    fi
+
+    sl_info "Found ${#active_dirs[@]} folder(s) with processable files."
+    prepare_mirror_tree
+
+    local global_mode="$preset_mode"
+    local c_new=0 c_skip=0 c_err=0
+    local -a err_list=()
+    local total=${#active_dirs[@]} idx=0 src_dir
+
+    for src_dir in "${active_dirs[@]}"; do
+        idx=$((idx + 1))
+        process_folder "$src_dir" "$idx" "$total"
+    done
+
+    report_summary
 }
 
 main "$@"
