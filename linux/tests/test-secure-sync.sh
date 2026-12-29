@@ -22,10 +22,10 @@ done
 
 if [[ -z "$TARGET_SCRIPT" ]]; then
     SCRIPT_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-    if [[ -f "$SCRIPT_DIR/../bin/secure-sync" ]]; then
-        TARGET_SCRIPT="$SCRIPT_DIR/../bin/secure-sync"
+    if [[ -f "$SCRIPT_DIR/../bin/secure-sync.sh" ]]; then
+        TARGET_SCRIPT="$SCRIPT_DIR/../bin/secure-sync.sh"
     else
-        TARGET_SCRIPT="$SCRIPT_DIR/secure-sync"
+        TARGET_SCRIPT="$SCRIPT_DIR/secure-sync.sh"
     fi
 fi
 

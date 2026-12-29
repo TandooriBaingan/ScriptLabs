@@ -1,4 +1,4 @@
-# `standard-folders`
+# `standard-folders.sh`
 
 Safely points standard XDG user directories (`Pictures`, `Videos`, `Music`) and optional home symlinks at custom folder locations.
 
@@ -22,7 +22,7 @@ XDG:MUSIC:Music=~/Media/Music
 ## Usage
 
 ```sh
-./linux/bin/standard-folders                  # dry-run preview
-./linux/bin/standard-folders --apply          # link empty/missing folders + update xdg-user-dirs
-./linux/bin/standard-folders --apply --merge  # verify & merge non-empty folders first
+./linux/bin/standard-folders.sh                  # dry-run preview
+./linux/bin/standard-folders.sh --apply          # link empty/missing folders + update xdg-user-dirs
+./linux/bin/standard-folders.sh --apply --merge  # verify & merge non-empty folders first
 ```
