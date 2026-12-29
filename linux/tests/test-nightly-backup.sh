@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="$REPO_ROOT/bin/nightly-backup"
+SCRIPT="$REPO_ROOT/bin/nightly-backup.sh"
 
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
@@ -195,7 +195,7 @@ assert_ok "normal run logs completion" grep -q 'Nightly backup finished successf
 assert_ok "log file written" test -s "$STATE_DIR/nightly-backup.log"
 assert_ok "status file records SUCCESS" grep -q '^STATUS=SUCCESS$' "$STATE_DIR/nightly-backup.status"
 assert_ok "rclone sync called without --dry-run" grep -q '^rclone sync ' "$STUB_CALLS"
-assert_ok "restic forget called with retention" grep -q '^restic -r .* forget --keep-daily 7' "$STUB_CALLS"
+assert_ok "restic forget --prune called with retention" grep -q '^restic -r .* forget --prune --keep-daily 7' "$STUB_CALLS"
 
 status_out="$(HOME="$FAKE_HOME" XDG_RUNTIME_DIR="$TMP_DIR/rt" PATH="$STUB_BIN" "$SCRIPT" status 2>&1)"
 assert_ok "status command shows SUCCESS" grep -q 'STATUS=SUCCESS' <<<"$status_out"

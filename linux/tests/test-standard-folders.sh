@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-SCRIPT="$REPO_ROOT/bin/standard-folders"
+SCRIPT="$REPO_ROOT/bin/standard-folders.sh"
 
 TMP_DIR="$(mktemp -d)"
 trap 'chmod -R u+rwx "$TMP_DIR" 2>/dev/null || true; rm -rf "$TMP_DIR"' EXIT

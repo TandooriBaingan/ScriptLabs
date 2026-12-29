@@ -471,8 +471,8 @@ run_backup() {
         restic "${restic_args[@]}" 2>&1 | tee -a "$LOG_FILE"
 
         step_desc="restic forget retention"
-        log_line "==> Applying retention policy (daily=$KEEP_DAILY weekly=$KEEP_WEEKLY monthly=$KEEP_MONTHLY)..."
-        restic -r "$RESTIC_REPO" forget \
+        log_line "==> Applying retention policy with prune (daily=$KEEP_DAILY weekly=$KEEP_WEEKLY monthly=$KEEP_MONTHLY)..."
+        restic -r "$RESTIC_REPO" forget --prune \
             --keep-daily "$KEEP_DAILY" \
             --keep-weekly "$KEEP_WEEKLY" \
             --keep-monthly "$KEEP_MONTHLY" 2>&1 | tee -a "$LOG_FILE"

@@ -9,7 +9,7 @@ Small, self-contained CLI utilities and automation scripts for **Linux** and **W
 ```text
 ScriptLabs/
 ├── linux/
-│   ├── bin/        # User CLI commands (extensionless)
+│   ├── bin/        # User CLI commands (*.sh)
 │   ├── lib/        # Shared sourced helpers (common.sh)
 │   ├── config/     # Generic *.conf.example templates
 │   ├── docs/       # Usage & configuration guides
@@ -23,18 +23,18 @@ ScriptLabs/
 
 | Command | Summary | Guide |
 |---|---|---|
-| `nightly-backup` | Encrypted cloud backup pipeline (Cryptomator vault + `rclone` + `restic`) with `flock` locking, wake/resume network wait, `--dry-run`, and `status` | [nightly-backup.md](linux/docs/nightly-backup.md) |
-| `secure-sync` | Interactive encrypt-and-mirror tool (`qpdf` AES-256 for PDFs + `7z` header-encrypted archives for other files), stdin passwords, mtime currency, orphan reporting | [secure-sync.md](linux/docs/secure-sync.md) |
-| `standard-folders` | Safely point XDG user folders (`Pictures`, `Videos`, `Music`) and optional symlinks at custom library paths with SHA-256 verified `--merge` | [standard-folders.md](linux/docs/standard-folders.md) |
+| `nightly-backup.sh` | Encrypted cloud backup pipeline (Cryptomator vault + `rclone` + `restic` with `--prune`) with `flock` locking, wake/resume network wait, `--dry-run`, and `status` | [nightly-backup.md](linux/docs/nightly-backup.md) |
+| `secure-sync.sh` | Interactive encrypt-and-mirror tool (`qpdf` AES-256 for PDFs + `7z` header-encrypted archives for other files), stdin passwords, mtime currency, orphan reporting | [secure-sync.md](linux/docs/secure-sync.md) |
+| `standard-folders.sh` | Safely point XDG user folders (`Pictures`, `Videos`, `Music`) and optional symlinks at custom library paths with SHA-256 verified `--merge` | [standard-folders.md](linux/docs/standard-folders.md) |
 
 ## Quick Start (Linux)
 
 Run any tool directly from `linux/bin/`, or symlink only the commands you want into `~/.local/bin/`:
 
 ```sh
-ln -s "$PWD/linux/bin/nightly-backup" ~/.local/bin/nightly-backup
-ln -s "$PWD/linux/bin/secure-sync" ~/.local/bin/secure-sync
-ln -s "$PWD/linux/bin/standard-folders" ~/.local/bin/standard-folders
+ln -s "$PWD/linux/bin/nightly-backup.sh" ~/.local/bin/nightly-backup.sh
+ln -s "$PWD/linux/bin/secure-sync.sh" ~/.local/bin/secure-sync.sh
+ln -s "$PWD/linux/bin/standard-folders.sh" ~/.local/bin/standard-folders.sh
 ```
 
 Each script resolves `linux/lib/common.sh` through `readlink -f`, so symlinks on `PATH` work cleanly.

@@ -32,7 +32,7 @@ declare -a ENTRY_TARGETS=()
 
 usage() {
     cat <<'EOF'
-Usage: standard-folders [OPTIONS]
+Usage: standard-folders.sh [OPTIONS]
 
 Safely point standard user folders at your configured Media Library targets.
 Runs in dry-run preview mode by default unless --apply is passed.

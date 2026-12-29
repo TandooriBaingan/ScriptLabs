@@ -1,4 +1,4 @@
-# `nightly-backup`
+# `nightly-backup.sh`
 
 Unattended nightly encrypted cloud backup using a Cryptomator vault + `rclone` + `restic`, designed to run from a `systemd` user timer (`Persistent=true`).
 
@@ -16,7 +16,7 @@ Unattended nightly encrypted cloud backup using a Cryptomator vault + `rclone` +
    - `~/.config/rclone/rclone.conf` and `~/.config/restic/password` must live outside every repo, owned by your user, with `chmod 600`. The script refuses to run if either is missing, wrong owner, or overly permissive.
 
 3. **Systemd user timer (example):**
-   Create `~/.config/systemd/user/nightly-backup.service` and `nightly-backup.timer` pointing `ExecStart=%h/.local/bin/nightly-backup`, then run:
+   Create `~/.config/systemd/user/nightly-backup.service` and `nightly-backup.timer` pointing `ExecStart=%h/.local/bin/nightly-backup.sh`, then run:
    ```sh
    systemctl --user daemon-reload
    systemctl --user enable --now nightly-backup.timer
@@ -25,9 +25,9 @@ Unattended nightly encrypted cloud backup using a Cryptomator vault + `rclone` +
 ## Usage
 
 ```sh
-./linux/bin/nightly-backup --dry-run
-./linux/bin/nightly-backup
-./linux/bin/nightly-backup status
+./linux/bin/nightly-backup.sh --dry-run
+./linux/bin/nightly-backup.sh
+./linux/bin/nightly-backup.sh status
 ```
 
 ## Recovery Checklist
@@ -35,4 +35,4 @@ Unattended nightly encrypted cloud backup using a Cryptomator vault + `rclone` +
 - Complete one-time `rclone config` sign-in for your remote.
 - Initialize your Cryptomator vault and Restic repository.
 - Store a copy of your Cryptomator recovery key and Restic password file on an offline recovery drive.
-- Run one supervised dry run and real run, then verify with `nightly-backup status`.
+- Run one supervised dry run and real run, then verify with `nightly-backup.sh status`.

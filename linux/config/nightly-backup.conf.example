@@ -1,4 +1,4 @@
-# Example configuration for linux/bin/nightly-backup.
+# Example configuration for linux/bin/nightly-backup.sh.
 # Copy to ~/.config/scriptlabs/nightly-backup.conf (chmod 600) and customize.
 
 # Credentials (must stay outside every git repo, chmod 600)

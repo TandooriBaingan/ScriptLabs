@@ -129,7 +129,7 @@ mode_label() {
 
 usage() {
     cat <<'EOF'
-Usage: secure-sync [OPTIONS] [SOURCE_DIR]
+Usage: secure-sync.sh [OPTIONS] [SOURCE_DIR]
 
 Encrypt and mirror SOURCE_DIR (default: current directory) into a sibling
 <SOURCE_DIR>-Encrypted directory.

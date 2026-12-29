@@ -1,4 +1,4 @@
-# `secure-sync`
+# `secure-sync.sh`
 
 Interactive Linux encrypt-and-mirror utility that creates an encrypted copy of a source folder without modifying or deleting source files.
 
@@ -27,13 +27,13 @@ Interactive Linux encrypt-and-mirror utility that creates an encrypted copy of a
 
 ```sh
 # Recommended (via symlink on PATH)
-ln -s /path/to/ScriptLabs/linux/bin/secure-sync ~/.local/bin/secure-sync
-cd /path/to/folder && secure-sync --dry-run
-cd /path/to/folder && secure-sync
+ln -s /path/to/ScriptLabs/linux/bin/secure-sync.sh ~/.local/bin/secure-sync.sh
+cd /path/to/folder && secure-sync.sh --dry-run
+cd /path/to/folder && secure-sync.sh
 
 # Explicit folder & non-interactive mode
-./linux/bin/secure-sync --dry-run /path/to/folder
-./linux/bin/secure-sync --mode 1 /path/to/folder
+./linux/bin/secure-sync.sh --dry-run /path/to/folder
+./linux/bin/secure-sync.sh --mode 1 /path/to/folder
 ```
 
-`secure-sync` also includes built-in helper fallbacks so it can run standalone if copied without `linux/lib/common.sh`.
+`secure-sync.sh` also includes built-in helper fallbacks so it can run standalone if copied without `linux/lib/common.sh`.
