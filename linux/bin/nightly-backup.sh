@@ -14,8 +14,6 @@ SCRIPT_DIR="$(cd "$(dirname "$SCRIPT_PATH")" && pwd)"
 # shellcheck source=../lib/common.sh
 source "$SCRIPT_DIR/../lib/common.sh"
 
-SCRIPTLABS_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
-
 # Defaults (overridden by config file)
 RCLONE_CONF="$HOME/.config/rclone/rclone.conf"
 RESTIC_PASSWORD_FILE="$HOME/.config/restic/password"
@@ -56,15 +54,6 @@ Options:
 EOF
 }
 
-expand_tilde() {
-    local val="$1"
-    case "$val" in
-        "~") printf '%s' "$HOME" ;;
-        [~]/*) printf '%s/%s' "$HOME" "${val#??}" ;;
-        *) printf '%s' "$val" ;;
-    esac
-}
-
 expand_colon_list() {
     local raw="$1"
     local -n _out=$2
@@ -75,7 +64,7 @@ expand_colon_list() {
     # Split strictly on ':' without filename globbing
     IFS=':' read -r -a parts <<< "$raw"
     for item in "${parts[@]}"; do
-        [[ -n "$item" ]] && _out+=("$(expand_tilde "$item")")
+        [[ -n "$item" ]] && _out+=("$(sl_expand_tilde "$item")")
     done
 }
 
@@ -143,8 +132,6 @@ load_config() {
             cfg="$NIGHTLY_BACKUP_CONFIG"
         elif [[ -f "$HOME/.config/scriptlabs/nightly-backup.conf" ]]; then
             cfg="$HOME/.config/scriptlabs/nightly-backup.conf"
-        elif [[ -f "$SCRIPTLABS_ROOT/config/nightly-backup.conf" ]]; then
-            cfg="$SCRIPTLABS_ROOT/config/nightly-backup.conf"
         else
             sl_error "No nightly-backup config found."
             sl_error "Copy linux/config/nightly-backup.conf.example to ~/.config/scriptlabs/nightly-backup.conf and edit it."
@@ -179,9 +166,9 @@ load_config() {
         fi
 
         case "$key" in
-            RCLONE_CONF)             RCLONE_CONF="$(expand_tilde "$val")" ;;
-            RESTIC_PASSWORD_FILE)    RESTIC_PASSWORD_FILE="$(expand_tilde "$val")" ;;
-            CRYPTOMATOR_VAULT_DIR)   CRYPTOMATOR_VAULT_DIR="$(expand_tilde "$val")" ;;
+            RCLONE_CONF)             RCLONE_CONF="$(sl_expand_tilde "$val")" ;;
+            RESTIC_PASSWORD_FILE)    RESTIC_PASSWORD_FILE="$(sl_expand_tilde "$val")" ;;
+            CRYPTOMATOR_VAULT_DIR)   CRYPTOMATOR_VAULT_DIR="$(sl_expand_tilde "$val")" ;;
             RCLONE_CRYPTOMATOR_DEST) RCLONE_CRYPTOMATOR_DEST="$val" ;;
             RCLONE_DELETED_DIR)      RCLONE_DELETED_DIR="$val" ;;
             MAX_DELETE)              MAX_DELETE="$val" ;;
@@ -191,8 +178,8 @@ load_config() {
             KEEP_DAILY)              KEEP_DAILY="$val" ;;
             KEEP_WEEKLY)             KEEP_WEEKLY="$val" ;;
             KEEP_MONTHLY)            KEEP_MONTHLY="$val" ;;
-            LOG_FILE)                LOG_FILE="$(expand_tilde "$val")" ;;
-            STATUS_FILE)             STATUS_FILE="$(expand_tilde "$val")" ;;
+            LOG_FILE)                LOG_FILE="$(sl_expand_tilde "$val")" ;;
+            STATUS_FILE)             STATUS_FILE="$(sl_expand_tilde "$val")" ;;
             NOTIFY_ON_FAILURE)       NOTIFY_ON_FAILURE="$val" ;;
             NETWORK_WAIT_SECS)       NETWORK_WAIT_SECS="$val" ;;
             NETWORK_CHECK_URL)       NETWORK_CHECK_URL="$val" ;;
@@ -350,7 +337,7 @@ show_status() {
 
 run_backup() {
     sl_refuse_root
-    sl_require_cmd flock "sudo apt install util-linux"
+    sl_require_cmd flock "install 'util-linux' via your package manager (apt/pacman)"
 
     # Prevent manual vs. timer/catch-up runs from overlapping
     local lock_dir="${XDG_RUNTIME_DIR:-${XDG_STATE_HOME:-$HOME/.local/state}/scriptlabs}"
@@ -381,12 +368,12 @@ run_backup() {
     load_config "$CONFIG_FILE"
 
     step_desc="preflight: rclone check"
-    sl_require_cmd rclone "sudo apt install rclone"
+    sl_require_cmd rclone "install 'rclone' via your package manager (apt/pacman)"
     check_secret_file "$RCLONE_CONF" "rclone credentials"
 
     if [[ -n "$RESTIC_REPO" ]]; then
         step_desc="preflight: restic check"
-        sl_require_cmd restic "sudo apt install restic"
+        sl_require_cmd restic "install 'restic' via your package manager (apt/pacman)"
         check_secret_file "$RESTIC_PASSWORD_FILE" "restic password"
         export RESTIC_PASSWORD_FILE
     fi
@@ -408,41 +395,13 @@ run_backup() {
         false
     fi
 
-    if [[ "${SL_DRY_RUN:-0}" -eq 1 ]]; then
+    local is_dry="${SL_DRY_RUN:-0}"
+    if (( is_dry )); then
         sl_dry "Dry-run enabled; no remote changes, logs, or status updates will be written."
-        step_desc="waiting for network connectivity"
-        wait_for_network
-
-        if [[ -n "$CRYPTOMATOR_VAULT_DIR" ]]; then
-            step_desc="rclone dry-run"
-            if [[ ! -d "$CRYPTOMATOR_VAULT_DIR" ]]; then
-                sl_warn "Cryptomator vault dir not found: $CRYPTOMATOR_VAULT_DIR"
-            else
-                local -a rclone_args=("sync" "$CRYPTOMATOR_VAULT_DIR" "$RCLONE_CRYPTOMATOR_DEST" "--dry-run" "--max-delete" "$MAX_DELETE" "--log-level" "INFO")
-                [[ -n "$RCLONE_DELETED_DIR" ]] && rclone_args+=("--backup-dir" "${RCLONE_DELETED_DIR}/$(date +%F)")
-                sl_dry "Running: rclone ${rclone_args[*]}"
-                rclone "${rclone_args[@]}"
-            fi
-        fi
-
-        if [[ -n "$RESTIC_REPO" && ${#paths[@]} -gt 0 ]]; then
-            step_desc="restic dry-run"
-            local -a restic_args=("-r" "$RESTIC_REPO" "backup" "--dry-run" "-vv")
-            local ex
-            for ex in "${excludes[@]}"; do
-                restic_args+=("--exclude" "$ex")
-            done
-            restic_args+=("${paths[@]}")
-            sl_dry "Running: restic ${restic_args[*]}"
-            restic "${restic_args[@]}"
-        fi
-        trap - ERR
-        return 0
+    else
+        mkdir -p "$(dirname -- "$LOG_FILE")"
+        log_line "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Nightly Backup Pipeline..."
     fi
-
-    mkdir -p "$(dirname -- "$LOG_FILE")"
-
-    log_line "[$(date '+%Y-%m-%d %H:%M:%S')] Starting Nightly Backup Pipeline..."
 
     step_desc="waiting for network connectivity"
     wait_for_network
@@ -450,38 +409,60 @@ run_backup() {
     if [[ -n "$CRYPTOMATOR_VAULT_DIR" ]]; then
         step_desc="rclone Cryptomator sync"
         if [[ ! -d "$CRYPTOMATOR_VAULT_DIR" ]]; then
-            sl_error "Cryptomator vault directory missing: $CRYPTOMATOR_VAULT_DIR"
-            false
+            if (( is_dry )); then
+                sl_warn "Cryptomator vault dir not found: $CRYPTOMATOR_VAULT_DIR"
+            else
+                sl_error "Cryptomator vault directory missing: $CRYPTOMATOR_VAULT_DIR"
+                false
+            fi
+        else
+            local -a rclone_args=("sync" "$CRYPTOMATOR_VAULT_DIR" "$RCLONE_CRYPTOMATOR_DEST" "--max-delete" "$MAX_DELETE" "--log-level" "INFO")
+            [[ -n "$RCLONE_DELETED_DIR" ]] && rclone_args+=("--backup-dir" "${RCLONE_DELETED_DIR}/$(date +%F)")
+            if (( is_dry )); then
+                rclone_args+=("--dry-run")
+                sl_dry "Running: rclone ${rclone_args[*]}"
+                rclone "${rclone_args[@]}"
+            else
+                log_line "==> Syncing Cryptomator Vault to $RCLONE_CRYPTOMATOR_DEST..."
+                rclone "${rclone_args[@]}" 2>&1 | tee -a "$LOG_FILE"
+            fi
         fi
-        log_line "==> Syncing Cryptomator Vault to $RCLONE_CRYPTOMATOR_DEST..."
-        local -a rclone_args=("sync" "$CRYPTOMATOR_VAULT_DIR" "$RCLONE_CRYPTOMATOR_DEST" "--max-delete" "$MAX_DELETE" "--log-level" "INFO")
-        [[ -n "$RCLONE_DELETED_DIR" ]] && rclone_args+=("--backup-dir" "${RCLONE_DELETED_DIR}/$(date +%F)")
-        rclone "${rclone_args[@]}" 2>&1 | tee -a "$LOG_FILE"
     fi
 
     if [[ -n "$RESTIC_REPO" && ${#paths[@]} -gt 0 ]]; then
         step_desc="restic backup"
-        log_line "==> Creating restic encrypted snapshot..."
-        local -a restic_args=("-r" "$RESTIC_REPO" "backup" "--verbose")
+        local -a restic_args=("-r" "$RESTIC_REPO" "backup")
+        if (( is_dry )); then
+            restic_args+=("--dry-run" "-vv")
+        else
+            restic_args+=("--verbose")
+        fi
         local ex
         for ex in "${excludes[@]}"; do
             restic_args+=("--exclude" "$ex")
         done
         restic_args+=("${paths[@]}")
-        restic "${restic_args[@]}" 2>&1 | tee -a "$LOG_FILE"
+        if (( is_dry )); then
+            sl_dry "Running: restic ${restic_args[*]}"
+            restic "${restic_args[@]}"
+        else
+            log_line "==> Creating restic encrypted snapshot..."
+            restic "${restic_args[@]}" 2>&1 | tee -a "$LOG_FILE"
 
-        step_desc="restic forget retention"
-        log_line "==> Applying retention policy with prune (daily=$KEEP_DAILY weekly=$KEEP_WEEKLY monthly=$KEEP_MONTHLY)..."
-        restic -r "$RESTIC_REPO" forget --prune \
-            --keep-daily "$KEEP_DAILY" \
-            --keep-weekly "$KEEP_WEEKLY" \
-            --keep-monthly "$KEEP_MONTHLY" 2>&1 | tee -a "$LOG_FILE"
+            step_desc="restic forget retention"
+            log_line "==> Applying retention policy with prune (daily=$KEEP_DAILY weekly=$KEEP_WEEKLY monthly=$KEEP_MONTHLY)..."
+            restic -r "$RESTIC_REPO" forget --prune \
+                --keep-daily "$KEEP_DAILY" \
+                --keep-weekly "$KEEP_WEEKLY" \
+                --keep-monthly "$KEEP_MONTHLY" 2>&1 | tee -a "$LOG_FILE"
+        fi
     fi
 
-    log_line "[$(date '+%Y-%m-%d %H:%M:%S')] Nightly backup finished successfully."
-
     trap - ERR
-    write_status "SUCCESS" "Backup completed cleanly"
+    if (( ! is_dry )); then
+        log_line "[$(date '+%Y-%m-%d %H:%M:%S')] Nightly backup finished successfully."
+        write_status "SUCCESS" "Backup completed cleanly"
+    fi
 }
 
 main() {
