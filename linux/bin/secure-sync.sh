@@ -275,20 +275,12 @@ invoke_qpdf() {
     rm -f -- "$tmp_dst"
 
     local ok=1
-    if [[ -z "$USER_PASS" ]]; then
-        if run_qpdf_encrypt "$src" "$tmp_dst" "$OWNER_PASS"; then
-            ok=0
-        elif run_qpdf_encrypt "$src" "$tmp_dst" "__NONE__"; then
-            ok=0
-        fi
-    else
-        if run_qpdf_encrypt "$src" "$tmp_dst" "$OWNER_PASS"; then
-            ok=0
-        elif [[ "$USER_PASS" != "$OWNER_PASS" ]] && run_qpdf_encrypt "$src" "$tmp_dst" "$USER_PASS"; then
-            ok=0
-        elif run_qpdf_encrypt "$src" "$tmp_dst" "__NONE__"; then
-            ok=0
-        fi
+    if run_qpdf_encrypt "$src" "$tmp_dst" "$OWNER_PASS"; then
+        ok=0
+    elif [[ -n "$USER_PASS" && "$USER_PASS" != "$OWNER_PASS" ]] && run_qpdf_encrypt "$src" "$tmp_dst" "$USER_PASS"; then
+        ok=0
+    elif run_qpdf_encrypt "$src" "$tmp_dst" "__NONE__"; then
+        ok=0
     fi
 
     if (( ok == 0 )); then
