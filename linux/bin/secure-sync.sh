@@ -956,17 +956,28 @@ report_summary() {
     (( c_err > 0 ))          && { sum_col="$C_RED"; err_col="$C_RED"; }
     (( ${#ORPHANS[@]} > 0 )) && orp_col="$C_YELLOW"
 
-    printf '\n'
-    ui_sep
-    printf '  %sSUMMARY%s\n' "$sum_col" "$C_RESET"
-    printf '    Processed (new/updated)  : %s%d%s\n' "$C_GREEN" "$c_new" "$C_RESET"
-    printf '    Skipped (already synced) : %s%d%s\n' "$C_GRAY" "$c_skip" "$C_RESET"
-    printf '    Errors                   : %s%d%s\n' "$err_col" "$c_err" "$C_RESET"
-    printf '    Orphaned files detected  : %s%d%s\n' "$orp_col" "${#ORPHANS[@]}" "$C_RESET"
-    ui_sep
+    local stats_plain="New ${c_new}   Skipped ${c_skip}   Errors ${c_err}   Orphans ${#ORPHANS[@]}"
+    local title_pad=$((TUI_INNER - 2 - 7))
+    local stats_pad=$((TUI_INNER - 2 - ${#stats_plain}))
+    (( title_pad < 0 )) && title_pad=0
+    (( stats_pad < 0 )) && stats_pad=0
 
-    (( c_err > 0 ))          && ui_tag ' ✗  ' "Error log  : $LOG_ERR" "$C_RED" "$C_RED"
-    (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
+    ui_progress_clear
+    printf '\n'
+    ui_box_rule "╭" "╮" "$sum_col"
+    printf '  %s│%s  %sSUMMARY%s%*s%s│%s\n' \
+        "$sum_col" "$C_RESET" "$sum_col" "$C_RESET" "$title_pad" "" "$sum_col" "$C_RESET"
+    printf '  %s│%s  %sNew %d%s   %sSkipped %d%s   %sErrors %d%s   %sOrphans %d%s%*s%s│%s\n' \
+        "$sum_col" "$C_RESET" \
+        "$C_WHITE" "$c_new" "$C_RESET" \
+        "$C_GRAY" "$c_skip" "$C_RESET" \
+        "$err_col" "$c_err" "$C_RESET" \
+        "$orp_col" "${#ORPHANS[@]}" "$C_RESET" \
+        "$stats_pad" "" "$sum_col" "$C_RESET"
+    ui_box_rule "╰" "╯" "$sum_col"
+
+    (( c_err > 0 ))          && ui_tag '✗' "Error log  : $LOG_ERR" "$C_RED" "$C_RED"
+    (( ${#ORPHANS[@]} > 0 )) && ui_tag '!' "Orphan log : $LOG_ORP" "$C_YELLOW" "$C_YELLOW"
 
     (( c_err == 0 ))
 }
@@ -1005,7 +1016,7 @@ main() {
             else
                 rm -f -- "$LOG_ERR"
                 write_orphan_log
-                (( ${#ORPHANS[@]} > 0 )) && ui_tag ' !  ' "Orphan log : $LOG_ORP (${#ORPHANS[@]} orphan(s))" "$C_YELLOW" "$C_YELLOW"
+                (( ${#ORPHANS[@]} > 0 )) && ui_tag '!' "Orphan log : $LOG_ORP (${#ORPHANS[@]} orphan(s))" "$C_YELLOW" "$C_YELLOW"
             fi
         fi
         exit 0
