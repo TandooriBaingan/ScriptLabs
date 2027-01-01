@@ -1,0 +1,8 @@
+# chmod 600. Bash syntax.
+SRC_DIR=~/Backups/MyVault              # the vault's ENCRYPTED folder
+RCLONE_DEST=remote:VaultMirror
+RCLONE_DELETED_DIR=remote:_deleted     # same remote, outside RCLONE_DEST
+MAX_DELETE=50
+RCLONE_PASSWORD_COMMAND="secret-tool lookup app scriptlabs key rclone"
+# REFUSE_IF_MOUNTED=~/mnt/MyVault      # exact folder where Cryptomator mounts the UNLOCKED vault
+# RCLONE_BWLIMIT=2M                    # upload limit

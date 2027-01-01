@@ -1,0 +1,6 @@
+# One restic pattern per line. ~/ works at the start of a line.
+*.tmp
+*.iso
+*.ISO
+node_modules
+.cache

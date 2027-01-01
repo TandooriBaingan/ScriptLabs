@@ -1,0 +1,13 @@
+# chmod 600. Bash syntax.
+RESTIC_REPOSITORY=rclone:remote:restic-repo
+RESTIC_PASSWORD_COMMAND="secret-tool lookup app scriptlabs key restic"
+RCLONE_PASSWORD_COMMAND="secret-tool lookup app scriptlabs key rclone"
+# Headless machine: delete the RESTIC_PASSWORD_COMMAND line and use
+# RESTIC_PASSWORD_FILE=~/.config/restic/password
+
+TAG=nightly
+KEEP_DAILY=7
+KEEP_WEEKLY=4
+KEEP_MONTHLY=6
+CHECK_EVERY_DAYS=7                     # 0 = never check automatically
+# RCLONE_BWLIMIT=2M                    # upload limit for rclone: repositories

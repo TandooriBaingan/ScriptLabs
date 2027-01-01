@@ -1,0 +1,3 @@
+# Optional. Paths are relative to SRC_DIR, first match wins: "- " excludes, "+ " includes.
+- *.tmp
+- .Trash-*/**

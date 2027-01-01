@@ -23,6 +23,8 @@ ScriptLabs/
 
 | Command | Summary | Guide |
 |---|---|---|
+| `rclone-mirror.sh` | One-way `rclone sync` mirror with empty-source guard, optional `REFUSE_IF_MOUNTED`, timestamped `--backup-dir`, `--max-delete`, `0600` checks, and `flock` | [rclone-mirror.md](linux/docs/rclone-mirror.md) |
+| `restic-backup.sh` | Standalone `restic` backup + `forget --prune` + optional weekly `check`, plain `include.txt`/`exclude.txt`, safe exit `3` handling, `0600` checks, and `flock` | [restic-backup.md](linux/docs/restic-backup.md) |
 | `secure-sync.sh` | Interactive encrypt-and-mirror tool (`qpdf` AES-256 for PDFs + `7z` header-encrypted archives for other files), stdin passwords, mtime currency, orphan reporting | [secure-sync.md](linux/docs/secure-sync.md) |
 | `standard-folders.sh` | Safely point XDG user folders (`Pictures`, `Videos`, `Music`) and optional symlinks at custom library paths with SHA-256 verified `--merge` | [standard-folders.md](linux/docs/standard-folders.md) |
 
@@ -38,11 +40,13 @@ ScriptLabs/
 Run any tool directly from `linux/bin/`, or symlink only the commands you want into `~/.local/bin/`:
 
 ```sh
+ln -s "$PWD/linux/bin/rclone-mirror.sh" ~/.local/bin/rclone-mirror.sh
+ln -s "$PWD/linux/bin/restic-backup.sh" ~/.local/bin/restic-backup.sh
 ln -s "$PWD/linux/bin/secure-sync.sh" ~/.local/bin/secure-sync.sh
 ln -s "$PWD/linux/bin/standard-folders.sh" ~/.local/bin/standard-folders.sh
 ```
 
-Each script resolves `linux/lib/common.sh` through `readlink -f`, so symlinks on `PATH` work cleanly.
+Symlinks on `PATH` work cleanly (`secure-sync.sh` and `standard-folders.sh` resolve `linux/lib/common.sh` via `readlink -f`; `rclone-mirror.sh` and `restic-backup.sh` are self-contained).
 
 ## Tests
 
